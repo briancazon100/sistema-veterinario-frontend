@@ -176,7 +176,7 @@ function obtenerNombreMascota(registro) {
 }
 
 // ============================================================================
-// MODAL REUTILIZABLE: ESTUDIOS COMPLEMENTARIOS DE UNA ATENCIÓN
+// MODAL: ESTUDIOS COMPLEMENTARIOS DE UNA ATENCIÓN (SOLO VER Y CREAR ORDEN)
 // ============================================================================
 
 function renderizarModalEstudiosAtencion() {
@@ -201,7 +201,6 @@ function renderizarModalEstudiosAtencion() {
                     <div class="modal-body">
                         <div id="mensajeModalEstudios"></div>
 
-                        <!-- FORMULARIO PARA SOLICITAR NUEVA ORDEN EN ESTA ATENCIÓN -->
                         <form id="formNuevaOrdenEstudioAtencion" class="p-3 rounded-3 bg-body-tertiary border mb-4">
                             <div class="fw-semibold small mb-2">
                                 <i class="bi bi-file-earmark-plus me-1 text-primary"></i>
@@ -238,7 +237,6 @@ function renderizarModalEstudiosAtencion() {
                             </div>
                         </form>
 
-                        <!-- LISTADO DE ÓRDENES DE ESTA ATENCIÓN -->
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead class="table-light">
@@ -257,10 +255,6 @@ function renderizarModalEstudiosAtencion() {
                                     </tr>
                                 </tbody>
                             </table>
-                        </div>
-
-                        <div class="form-text mt-2">
-                            Para cargar resultados, adjuntar archivos o cancelar órdenes, podés gestionarlo también desde el módulo <strong>Estudios</strong>.
                         </div>
                     </div>
 
@@ -477,7 +471,6 @@ function renderizarVistaPrincipalAtenciones() {
 
         <div id="mensajeAtenciones"></div>
 
-        <!-- SELECTOR DE MASCOTA + ALERTAS SEPARADAS DE ALERGIAS Y CONDICIONES CRÓNICAS -->
         <div class="content-card mb-4">
             <div class="content-card-body">
                 <div class="row g-3 align-items-end">
@@ -504,7 +497,6 @@ function renderizarVistaPrincipalAtenciones() {
             </div>
         </div>
 
-        <!-- TABLA COMPLETA DE ATENCIONES CLÍNICAS -->
         <div class="content-card">
             <div class="content-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <h2 class="h6 mb-0" id="tituloListadoAtenciones">Historial de atenciones</h2>
@@ -601,6 +593,9 @@ function renderizarVistaPrincipalAtenciones() {
                                         <option value="EN_CURSO">En curso</option>
                                         <option value="FINALIZADA">Finalizada</option>
                                     </select>
+                                    <div class="form-text d-none" id="ayudaConsultaFinalizada">
+                                        Una consulta simple se registra como Finalizada con fecha de fin.
+                                    </div>
                                 </div>
                             </div>
 
@@ -683,7 +678,7 @@ function renderizarVistaPrincipalAtenciones() {
                                 </div>
 
                                 <div class="col-md-4">
-                                    <label for="atencionFechaFin" class="form-label">
+                                    <label for="atencionFechaFin" class="form-label" id="labelAtencionFechaFin">
                                         Fecha de fin
                                     </label>
                                     <input type="date"
@@ -692,7 +687,6 @@ function renderizarVistaPrincipalAtenciones() {
                                 </div>
                             </div>
 
-                            <!-- ÓRDENES DE ESTUDIOS COMPLEMENTARIOS INICIALES (OPCIONAL) -->
                             <div class="mt-4 pt-3 border-top">
                                 <div class="d-flex align-items-center justify-content-between mb-2">
                                     <span class="fw-semibold small">
@@ -807,7 +801,6 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
 
         <div id="mensajeEvolucionesPantalla"></div>
 
-        <!-- RESUMEN COMPLETO DE LA ATENCIÓN DE ORIGEN -->
         <div class="content-card mb-4">
             <div class="content-card-header">
                 <h2 class="h6 mb-0">Datos de la atención clínica</h2>
@@ -847,7 +840,6 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
             </div>
         </div>
 
-        <!-- TABLA DE EVOLUCIONES -->
         <div class="content-card">
             <div class="content-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <h2 class="h6 mb-0">Registro de evoluciones (${evoluciones.length})</h2>
@@ -878,7 +870,6 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
         ${
             !estaFinalizada
                 ? `
-                    <!-- MODAL NUEVA EVOLUCIÓN -->
                     <div class="modal fade"
                          id="modalNuevaEvolucion"
                          tabindex="-1"
@@ -983,7 +974,6 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                         </div>
                     </div>
 
-                    <!-- MODAL FINALIZAR ATENCIÓN -->
                     <div class="modal fade"
                          id="modalFinalizarAtencion"
                          tabindex="-1"
@@ -1269,6 +1259,34 @@ function actualizarEstadoBotonNuevaAtencion() {
     }
 }
 
+function sincronizarReglasTipoAtencion() {
+    const selectTipo = document.getElementById("atencionTipo");
+    const selectEstado = document.getElementById("atencionEstado");
+    const inputFechaFin = document.getElementById("atencionFechaFin");
+    const labelFechaFin = document.getElementById("labelAtencionFechaFin");
+    const ayudaConsulta = document.getElementById("ayudaConsultaFinalizada");
+
+    if (!selectTipo || !selectEstado || !inputFechaFin) return;
+
+    const esConsultaSimple = selectTipo.value === "CONSULTA";
+
+    if (esConsultaSimple) {
+        selectEstado.value = "FINALIZADA";
+        selectEstado.disabled = true;
+        inputFechaFin.required = true;
+        if (!inputFechaFin.value) {
+            inputFechaFin.value = fechaActualLocal();
+        }
+        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin *";
+        ayudaConsulta?.classList.remove("d-none");
+    } else {
+        selectEstado.disabled = false;
+        inputFechaFin.required = false;
+        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin";
+        ayudaConsulta?.classList.add("d-none");
+    }
+}
+
 function agregarFilaOrdenEstudioInicial() {
     const lista = document.getElementById("listaOrdenesEstudiosIniciales");
     if (!lista) return;
@@ -1522,9 +1540,6 @@ async function cargarMascotasYVeterinarios() {
 
         if (selectFiltro) {
             selectFiltro.innerHTML = `<option value="">Seleccioná una mascota</option>${opcionesMascotas}`;
-            if (mascotaSeleccionadaId) {
-                selectFiltro.value = String(mascotaSeleccionadaId);
-            }
         }
 
         if (selectModalMascota) {
@@ -1540,6 +1555,13 @@ async function cargarMascotasYVeterinarios() {
                     </option>
                 `).join("")}
             `;
+        }
+
+        if (mascotaSeleccionadaId) {
+            if (selectFiltro) {
+                selectFiltro.value = String(mascotaSeleccionadaId);
+            }
+            await cargarAtencionesPorMascota(mascotaSeleccionadaId);
         }
     } catch (error) {
         console.error("Error al cargar mascotas/veterinarios:", error);
@@ -1698,11 +1720,20 @@ async function guardarAtencion(evento) {
     const mascotaId = mascotaSeleccionadaId;
     const veterinarioId = document.getElementById("atencionVeterinario").value;
     const tipoAtencion = document.getElementById("atencionTipo").value;
-    const estado = document.getElementById("atencionEstado").value;
+    const esConsultaSimple = tipoAtencion === "CONSULTA";
+    const estado = esConsultaSimple
+        ? "FINALIZADA"
+        : document.getElementById("atencionEstado").value;
     const motivo = document.getElementById("atencionMotivo").value.trim();
+    const fechaFin = document.getElementById("atencionFechaFin").value;
 
     if (!veterinarioId || !tipoAtencion || !estado || !motivo) {
         mostrarMensaje("Completá los campos obligatorios de la atención.", "warning");
+        return;
+    }
+
+    if (esConsultaSimple && !fechaFin) {
+        mostrarMensaje("Para una consulta simple, la fecha de fin es obligatoria.", "warning");
         return;
     }
 
@@ -1712,7 +1743,6 @@ async function guardarAtencion(evento) {
     const diagnostico = document.getElementById("atencionDiagnostico").value.trim();
     const detalleProcedimiento = document.getElementById("atencionDetalleProcedimiento").value.trim();
     const observaciones = document.getElementById("atencionObservaciones").value.trim();
-    const fechaFin = document.getElementById("atencionFechaFin").value;
     const ordenesEstudios = obtenerOrdenesEstudiosIniciales();
 
     const payload = {
@@ -1739,7 +1769,6 @@ async function guardarAtencion(evento) {
             body: JSON.stringify(payload)
         });
 
-        // Si el vet agregó órdenes de estudio al registrar la atención, las creamos
         if (creada?.id && ordenesEstudios.length > 0) {
             await Promise.all(
                 ordenesEstudios.map(orden =>
@@ -1788,6 +1817,7 @@ function conectarEventosVistaPrincipal() {
 
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
+    const selectTipo = document.getElementById("atencionTipo");
 
     selectFiltro?.addEventListener("change", () => {
         cargarAtencionesPorMascota(selectFiltro.value);
@@ -1798,6 +1828,10 @@ function conectarEventosVistaPrincipal() {
             if (selectFiltro) selectFiltro.value = "";
             cargarAtencionesPorMascota("");
         });
+
+    selectTipo?.addEventListener("change", () => {
+        sincronizarReglasTipoAtencion();
+    });
 
     document.getElementById("btnAgregarFilaOrdenEstudio")
         ?.addEventListener("click", () => {
@@ -1812,7 +1846,10 @@ function conectarEventosVistaPrincipal() {
             }
 
             document.getElementById("formAtencion").reset();
-            document.getElementById("atencionEstado").value = "EN_CURSO";
+            document.getElementById("atencionTipo").value = "CONSULTA";
+            document.getElementById("atencionFechaFin").value = fechaActualLocal();
+            sincronizarReglasTipoAtencion();
+
             document.getElementById("avisoAtencionEnCurso").innerHTML = "";
             document.getElementById("listaOrdenesEstudiosIniciales").innerHTML = "";
             atencionEnCursoIgnorada = false;
