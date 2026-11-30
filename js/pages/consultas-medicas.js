@@ -10,6 +10,10 @@ let atencionEnCursoIgnorada = false;
 let atencionActivaEvoluciones = null;
 let evolucionesActivas = [];
 
+// Estado del modal de estudios por atención
+let atencionActivaEstudios = null;
+let estudiosAtencionActuales = [];
+
 function formatearFecha(fecha) {
     if (!fecha) return "—";
     const partes = String(fecha).split("-");
@@ -108,6 +112,26 @@ function badgeEstadoAtencion(estado) {
     return `<span class="badge text-bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>En curso</span>`;
 }
 
+function badgeEstadoEstudio(estado) {
+    const valor = String(estado || "").toUpperCase();
+    if (valor === "REALIZADO" || valor === "COMPLETADO") {
+        return `<span class="badge text-bg-success">Realizado</span>`;
+    }
+    if (valor === "CANCELADO") {
+        return `<span class="badge text-bg-secondary">Cancelado</span>`;
+    }
+    return `<span class="badge text-bg-warning text-dark">Pendiente</span>`;
+}
+
+function construirUrlValida(url) {
+    if (typeof url !== "string" || !url.trim()) return null;
+    const limpia = url.trim();
+    if (/^https?:\/\//i.test(limpia) || limpia.startsWith("/")) {
+        return limpia;
+    }
+    return null;
+}
+
 function puedeVerEvoluciones(atencion, cantidadEvolucionesConocidas = 0) {
     if (!atencion) return false;
     return atencion.tipoAtencion !== "CONSULTA" || cantidadEvolucionesConocidas > 0;
@@ -152,6 +176,278 @@ function obtenerNombreMascota(registro) {
 }
 
 // ============================================================================
+// MODAL REUTILIZABLE: ESTUDIOS COMPLEMENTARIOS DE UNA ATENCIÓN
+// ============================================================================
+
+function renderizarModalEstudiosAtencion() {
+    return `
+        <div class="modal fade"
+             id="modalEstudiosAtencion"
+             tabindex="-1"
+             aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h5 class="modal-title mb-0">Estudios complementarios</h5>
+                            <small class="text-secondary" id="subtituloModalEstudios"></small>
+                        </div>
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Cerrar"></button>
+                    </div>
+
+                    <div class="modal-body">
+                        <div id="mensajeModalEstudios"></div>
+
+                        <!-- FORMULARIO PARA SOLICITAR NUEVA ORDEN EN ESTA ATENCIÓN -->
+                        <form id="formNuevaOrdenEstudioAtencion" class="p-3 rounded-3 bg-body-tertiary border mb-4">
+                            <div class="fw-semibold small mb-2">
+                                <i class="bi bi-file-earmark-plus me-1 text-primary"></i>
+                                Solicitar nueva orden de estudio
+                            </div>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-md-4">
+                                    <label for="nuevoEstudioTipo" class="form-label small mb-1">
+                                        Tipo de estudio *
+                                    </label>
+                                    <input type="text"
+                                           id="nuevoEstudioTipo"
+                                           class="form-control form-control-sm"
+                                           placeholder="Ej. Hemograma, Ecografía..."
+                                           required>
+                                </div>
+                                <div class="col-12 col-md-5">
+                                    <label for="nuevoEstudioDescripcion" class="form-label small mb-1">
+                                        Indicaciones / Descripción
+                                    </label>
+                                    <input type="text"
+                                           id="nuevoEstudioDescripcion"
+                                           class="form-control form-control-sm"
+                                           placeholder="Detalle opcional...">
+                                </div>
+                                <div class="col-12 col-md-3 d-grid">
+                                    <button type="submit"
+                                            id="btnCrearOrdenEstudioAtencion"
+                                            class="btn btn-sm btn-primary">
+                                        <i class="bi bi-plus-lg me-1"></i>
+                                        Pedir estudio
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- LISTADO DE ÓRDENES DE ESTA ATENCIÓN -->
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Solicitud</th>
+                                        <th>Estudio</th>
+                                        <th>Estado</th>
+                                        <th>Resultado / Archivo</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tablaEstudiosAtencion">
+                                    <tr>
+                                        <td colspan="4" class="text-center text-secondary py-3">
+                                            Cargando estudios...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="form-text mt-2">
+                            Para cargar resultados, adjuntar archivos o cancelar órdenes, podés gestionarlo también desde el módulo <strong>Estudios</strong>.
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button"
+                                class="btn btn-light"
+                                data-bs-dismiss="modal">
+                            Cerrar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderizarTablaEstudiosModal() {
+    const tbody = document.getElementById("tablaEstudiosAtencion");
+    if (!tbody) return;
+
+    if (estudiosAtencionActuales.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center text-secondary py-4">
+                    Esta atención todavía no tiene estudios complementarios solicitados.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = estudiosAtencionActuales.map(est => {
+        const urlArchivo = construirUrlValida(est.urlArchivo);
+        const informe = est.resultadoInforme?.trim();
+
+        return `
+            <tr>
+                <td class="text-nowrap small">
+                    <div>${formatearFecha(est.fechaSolicitud)}</div>
+                    ${
+                        est.fechaRealizacion
+                            ? `<small class="text-secondary">Realiz.: ${formatearFecha(est.fechaRealizacion)}</small>`
+                            : ""
+                    }
+                </td>
+                <td>
+                    <div class="fw-medium">${escaparHTML(est.tipoEstudio || "—")}</div>
+                    ${
+                        est.descripcion
+                            ? `<small class="text-secondary d-block">${escaparHTML(est.descripcion)}</small>`
+                            : ""
+                    }
+                </td>
+                <td>${badgeEstadoEstudio(est.estadoEstudio)}</td>
+                <td class="small">
+                    ${
+                        informe
+                            ? `<div class="text-break mb-1">${escaparHTML(informe)}</div>`
+                            : `<span class="text-secondary">Sin informe cargado</span>`
+                    }
+                    ${
+                        urlArchivo
+                            ? `<a href="${escaparHTML(urlArchivo)}"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  class="btn btn-sm btn-outline-primary py-0 px-2 mt-1">
+                                   <i class="bi bi-file-earmark-arrow-down me-1"></i>
+                                   Ver archivo
+                               </a>`
+                            : ""
+                    }
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function abrirModalEstudiosDeAtencion(atencion) {
+    if (!atencion) return;
+    atencionActivaEstudios = atencion;
+    estudiosAtencionActuales = [];
+
+    const subtitulo = document.getElementById("subtituloModalEstudios");
+    if (subtitulo) {
+        subtitulo.textContent = `${obtenerNombreMascota(atencion)} · ${formatearTipoAtencion(atencion.tipoAtencion)} (${formatearFecha(atencion.fecha)})`;
+    }
+
+    const msgBox = document.getElementById("mensajeModalEstudios");
+    if (msgBox) msgBox.innerHTML = "";
+
+    document.getElementById("formNuevaOrdenEstudioAtencion")?.reset();
+
+    const tbody = document.getElementById("tablaEstudiosAtencion");
+    if (tbody) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center text-secondary py-3">
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    Cargando estudios...
+                </td>
+            </tr>
+        `;
+    }
+
+    bootstrap.Modal
+        .getOrCreateInstance(document.getElementById("modalEstudiosAtencion"))
+        .show();
+
+    try {
+        const datos = await apiRequest(
+            `/estudios/${encodeURIComponent(atencion.id)}/consultaMedica`
+        );
+        estudiosAtencionActuales = Array.isArray(datos) ? datos : [];
+        renderizarTablaEstudiosModal();
+    } catch (error) {
+        console.error("Error al cargar estudios de la atención:", error);
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="4" class="text-center text-danger py-3">
+                        ${escaparHTML(error.message)}
+                    </td>
+                </tr>
+            `;
+        }
+    }
+}
+
+function conectarEventosModalEstudios() {
+    document.getElementById("formNuevaOrdenEstudioAtencion")
+        ?.addEventListener("submit", async evento => {
+            evento.preventDefault();
+            if (!atencionActivaEstudios) return;
+
+            const tipoEstudio = document.getElementById("nuevoEstudioTipo").value.trim();
+            const descripcion = document.getElementById("nuevoEstudioDescripcion").value.trim();
+
+            if (!tipoEstudio) return;
+
+            const btn = document.getElementById("btnCrearOrdenEstudioAtencion");
+            btn.disabled = true;
+
+            try {
+                await apiRequest("/estudios", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        tipoEstudio,
+                        descripcion: descripcion || null,
+                        consultaId: Number(atencionActivaEstudios.id)
+                    })
+                });
+
+                document.getElementById("formNuevaOrdenEstudioAtencion").reset();
+
+                const msgBox = document.getElementById("mensajeModalEstudios");
+                if (msgBox) {
+                    msgBox.innerHTML = `
+                        <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+                            Orden de estudio solicitada correctamente.
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                        </div>
+                    `;
+                }
+
+                const datos = await apiRequest(
+                    `/estudios/${encodeURIComponent(atencionActivaEstudios.id)}/consultaMedica`
+                );
+                estudiosAtencionActuales = Array.isArray(datos) ? datos : [];
+                renderizarTablaEstudiosModal();
+            } catch (error) {
+                console.error("Error al crear orden de estudio:", error);
+                const msgBox = document.getElementById("mensajeModalEstudios");
+                if (msgBox) {
+                    msgBox.innerHTML = `
+                        <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
+                            ${escaparHTML(error.message)}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                        </div>
+                    `;
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        });
+}
+
+// ============================================================================
 // PANTALLA PRINCIPAL: ATENCIONES CLÍNICAS
 // ============================================================================
 
@@ -161,16 +457,22 @@ function renderizarVistaPrincipalAtenciones() {
             <div>
                 <h1>Atenciones clínicas</h1>
                 <p class="page-subtitle">
-                    Consultá el historial clínico de una mascota y registrá atenciones.
+                    Seleccioná una mascota para consultar su historial y registrar nuevas atenciones.
                 </p>
             </div>
 
-            <button type="button"
-                    class="btn btn-success"
-                    id="btnNuevaAtencion">
-                <i class="bi bi-plus-lg me-2"></i>
-                Nueva atención
-            </button>
+            <div class="text-md-end">
+                <button type="button"
+                        class="btn btn-success"
+                        id="btnNuevaAtencion"
+                        disabled>
+                    <i class="bi bi-plus-lg me-2"></i>
+                    Nueva atención
+                </button>
+                <div class="form-text" id="hintSeleccionarMascotaBtn">
+                    Seleccioná una mascota primero para registrar una atención.
+                </div>
+            </div>
         </div>
 
         <div id="mensajeAtenciones"></div>
@@ -224,7 +526,7 @@ function renderizarVistaPrincipalAtenciones() {
                             <th>Observaciones</th>
                             <th>Veterinario</th>
                             <th>Estado</th>
-                            <th class="text-end">Evolución</th>
+                            <th class="text-end">Acciones</th>
                         </tr>
                     </thead>
 
@@ -261,12 +563,9 @@ function renderizarVistaPrincipalAtenciones() {
                                     <label for="atencionMascota" class="form-label">
                                         Mascota *
                                     </label>
-                                    <select id="atencionMascota" class="form-select" required>
+                                    <select id="atencionMascota" class="form-select" disabled required>
                                         <option value="">Seleccioná una mascota</option>
                                     </select>
-                                    <div class="form-text d-none" id="ayudaMascotaFija">
-                                        Se toma automáticamente la mascota seleccionada en pantalla.
-                                    </div>
                                 </div>
 
                                 <div class="col-md-6">
@@ -392,6 +691,23 @@ function renderizarVistaPrincipalAtenciones() {
                                            class="form-control">
                                 </div>
                             </div>
+
+                            <!-- ÓRDENES DE ESTUDIOS COMPLEMENTARIOS INICIALES (OPCIONAL) -->
+                            <div class="mt-4 pt-3 border-top">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="fw-semibold small">
+                                        <i class="bi bi-file-earmark-medical me-1 text-primary"></i>
+                                        Órdenes de estudios complementarios (opcional)
+                                    </span>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary"
+                                            id="btnAgregarFilaOrdenEstudio">
+                                        <i class="bi bi-plus-lg me-1"></i>
+                                        Agregar estudio
+                                    </button>
+                                </div>
+                                <div id="listaOrdenesEstudiosIniciales" class="d-flex flex-column gap-2"></div>
+                            </div>
                         </div>
 
                         <div class="modal-footer">
@@ -410,6 +726,8 @@ function renderizarVistaPrincipalAtenciones() {
                 </div>
             </div>
         </div>
+
+        ${renderizarModalEstudiosAtencion()}
     `;
 }
 
@@ -459,6 +777,12 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                         id="btnVolverAAtenciones">
                     <i class="bi bi-arrow-left me-1"></i>
                     Volver a atenciones
+                </button>
+                <button type="button"
+                        class="btn btn-outline-primary"
+                        id="btnVerEstudiosDesdeEvolucion">
+                    <i class="bi bi-file-earmark-medical me-1"></i>
+                    Estudios
                 </button>
                 ${
                     !estaFinalizada
@@ -710,6 +1034,8 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                 `
                 : ""
         }
+
+        ${renderizarModalEstudiosAtencion()}
     `;
 }
 
@@ -763,6 +1089,8 @@ async function abrirPantallaEvoluciones(atencionId) {
 }
 
 function conectarEventosPantallaEvoluciones() {
+    conectarEventosModalEstudios();
+
     document.getElementById("btnVolverAAtenciones")
         ?.addEventListener("click", async () => {
             atencionActivaEvoluciones = null;
@@ -776,6 +1104,13 @@ function conectarEventosPantallaEvoluciones() {
                 const filtro = document.getElementById("filtroMascotaAtencion");
                 if (filtro) filtro.value = String(mascotaSeleccionadaId);
                 await cargarAtencionesPorMascota(mascotaSeleccionadaId);
+            }
+        });
+
+    document.getElementById("btnVerEstudiosDesdeEvolucion")
+        ?.addEventListener("click", () => {
+            if (atencionActivaEvoluciones) {
+                abrirModalEstudiosDeAtencion(atencionActivaEvoluciones);
             }
         });
 
@@ -919,6 +1254,70 @@ function mostrarMensaje(mensaje, tipo = "success") {
                     aria-label="Cerrar"></button>
         </div>
     `;
+}
+
+function actualizarEstadoBotonNuevaAtencion() {
+    const btnNueva = document.getElementById("btnNuevaAtencion");
+    const hint = document.getElementById("hintSeleccionarMascotaBtn");
+    const hayMascota = Boolean(mascotaSeleccionadaId);
+
+    if (btnNueva) {
+        btnNueva.disabled = !hayMascota;
+    }
+    if (hint) {
+        hint.classList.toggle("d-none", hayMascota);
+    }
+}
+
+function agregarFilaOrdenEstudioInicial() {
+    const lista = document.getElementById("listaOrdenesEstudiosIniciales");
+    if (!lista) return;
+
+    const fila = document.createElement("div");
+    fila.className = "row g-2 align-items-center fila-orden-estudio-inicial";
+    fila.innerHTML = `
+        <div class="col-12 col-md-5">
+            <input type="text"
+                   class="form-control form-control-sm input-orden-tipo"
+                   placeholder="Tipo de estudio (ej. Radiografía, Hemograma) *"
+                   required>
+        </div>
+        <div class="col-10 col-md-6">
+            <input type="text"
+                   class="form-control form-control-sm input-orden-descripcion"
+                   placeholder="Descripción o indicaciones (opcional)">
+        </div>
+        <div class="col-2 col-md-1 d-grid">
+            <button type="button"
+                    class="btn btn-sm btn-outline-danger btn-quitar-orden-estudio"
+                    title="Quitar estudio">
+                <i class="bi bi-trash"></i>
+            </button>
+        </div>
+    `;
+
+    fila.querySelector(".btn-quitar-orden-estudio")
+        ?.addEventListener("click", () => fila.remove());
+
+    lista.appendChild(fila);
+}
+
+function obtenerOrdenesEstudiosIniciales() {
+    const filas = document.querySelectorAll(".fila-orden-estudio-inicial");
+    const ordenes = [];
+
+    filas.forEach(fila => {
+        const tipoEstudio = fila.querySelector(".input-orden-tipo")?.value.trim();
+        const descripcion = fila.querySelector(".input-orden-descripcion")?.value.trim();
+        if (tipoEstudio) {
+            ordenes.push({
+                tipoEstudio,
+                descripcion: descripcion || null
+            });
+        }
+    });
+
+    return ordenes;
 }
 
 function renderizarAlertasClinicasMascota(mascota) {
@@ -1196,19 +1595,29 @@ function renderizarAtenciones() {
                 <td>${escaparHTML(obtenerNombreVeterinario(a))}</td>
                 <td>${badgeEstadoAtencion(a.estado)}</td>
                 <td class="text-end text-nowrap">
-                    ${
-                        mostrarBotonEvo
-                            ? `
-                                <button type="button"
-                                        class="btn btn-sm btn-outline-primary"
-                                        data-accion="ver-evoluciones"
-                                        data-id="${escaparHTML(a.id)}">
-                                    <i class="bi bi-journal-medical me-1"></i>
-                                    Ver evoluciones
-                                </button>
-                            `
-                            : `<span class="text-secondary small">—</span>`
-                    }
+                    <div class="d-inline-flex gap-1">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-accion="ver-estudios"
+                                data-id="${escaparHTML(a.id)}"
+                                title="Estudios complementarios">
+                            <i class="bi bi-file-earmark-medical me-1"></i>
+                            Estudios
+                        </button>
+                        ${
+                            mostrarBotonEvo
+                                ? `
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary"
+                                            data-accion="ver-evoluciones"
+                                            data-id="${escaparHTML(a.id)}">
+                                        <i class="bi bi-journal-medical me-1"></i>
+                                        Ver evoluciones
+                                    </button>
+                                `
+                                : ""
+                        }
+                    </div>
                 </td>
             </tr>
         `;
@@ -1217,6 +1626,7 @@ function renderizarAtenciones() {
 
 async function cargarAtencionesPorMascota(mascotaId) {
     mascotaSeleccionadaId = mascotaId || "";
+    actualizarEstadoBotonNuevaAtencion();
 
     const mascota = mascotasDisponibles.find(
         item => String(item.id) === String(mascotaSeleccionadaId)
@@ -1269,6 +1679,11 @@ async function cargarAtencionesPorMascota(mascotaId) {
 async function guardarAtencion(evento) {
     evento.preventDefault();
 
+    if (!mascotaSeleccionadaId) {
+        mostrarMensaje("Seleccioná una mascota antes de registrar una atención.", "warning");
+        return;
+    }
+
     const hayAvisoActivo = Boolean(
         document.getElementById("btnCargarEvolucionCasoExistente")
     );
@@ -1280,13 +1695,13 @@ async function guardarAtencion(evento) {
         return;
     }
 
-    const mascotaId = document.getElementById("atencionMascota").value;
+    const mascotaId = mascotaSeleccionadaId;
     const veterinarioId = document.getElementById("atencionVeterinario").value;
     const tipoAtencion = document.getElementById("atencionTipo").value;
     const estado = document.getElementById("atencionEstado").value;
     const motivo = document.getElementById("atencionMotivo").value.trim();
 
-    if (!mascotaId || !veterinarioId || !tipoAtencion || !estado || !motivo) {
+    if (!veterinarioId || !tipoAtencion || !estado || !motivo) {
         mostrarMensaje("Completá los campos obligatorios de la atención.", "warning");
         return;
     }
@@ -1298,6 +1713,7 @@ async function guardarAtencion(evento) {
     const detalleProcedimiento = document.getElementById("atencionDetalleProcedimiento").value.trim();
     const observaciones = document.getElementById("atencionObservaciones").value.trim();
     const fechaFin = document.getElementById("atencionFechaFin").value;
+    const ordenesEstudios = obtenerOrdenesEstudiosIniciales();
 
     const payload = {
         motivo,
@@ -1323,17 +1739,37 @@ async function guardarAtencion(evento) {
             body: JSON.stringify(payload)
         });
 
+        // Si el vet agregó órdenes de estudio al registrar la atención, las creamos
+        if (creada?.id && ordenesEstudios.length > 0) {
+            await Promise.all(
+                ordenesEstudios.map(orden =>
+                    apiRequest("/estudios", {
+                        method: "POST",
+                        body: JSON.stringify({
+                            tipoEstudio: orden.tipoEstudio,
+                            descripcion: orden.descripcion,
+                            consultaId: Number(creada.id)
+                        })
+                    })
+                )
+            );
+        }
+
         bootstrap.Modal
             .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
             .hide();
 
         document.getElementById("formAtencion").reset();
+        document.getElementById("listaOrdenesEstudiosIniciales").innerHTML = "";
         document.getElementById("avisoAtencionEnCurso").innerHTML = "";
         atencionEnCursoIgnorada = false;
-        mostrarMensaje("Atención clínica registrada correctamente.");
 
-        const filtroSelect = document.getElementById("filtroMascotaAtencion");
-        if (filtroSelect) filtroSelect.value = String(mascotaId);
+        mostrarMensaje(
+            ordenesEstudios.length > 0
+                ? `Atención clínica y ${ordenesEstudios.length} orden(es) de estudio registradas correctamente.`
+                : "Atención clínica registrada correctamente."
+        );
+
         await cargarAtencionesPorMascota(mascotaId);
 
         if (creada?.id && puedeVerEvoluciones(creada)) {
@@ -1348,9 +1784,10 @@ async function guardarAtencion(evento) {
 }
 
 function conectarEventosVistaPrincipal() {
+    conectarEventosModalEstudios();
+
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
-    const ayudaMascotaFija = document.getElementById("ayudaMascotaFija");
 
     selectFiltro?.addEventListener("change", () => {
         cargarAtencionesPorMascota(selectFiltro.value);
@@ -1362,26 +1799,30 @@ function conectarEventosVistaPrincipal() {
             cargarAtencionesPorMascota("");
         });
 
-    selectModalMascota?.addEventListener("change", () => {
-        verificarAtencionesEnCursoMascota(selectModalMascota.value);
-    });
+    document.getElementById("btnAgregarFilaOrdenEstudio")
+        ?.addEventListener("click", () => {
+            agregarFilaOrdenEstudioInicial();
+        });
 
     document.getElementById("btnNuevaAtencion")
         ?.addEventListener("click", () => {
+            if (!mascotaSeleccionadaId) {
+                mostrarMensaje("Seleccioná una mascota primero para registrar una atención.", "warning");
+                return;
+            }
+
             document.getElementById("formAtencion").reset();
             document.getElementById("atencionEstado").value = "EN_CURSO";
             document.getElementById("avisoAtencionEnCurso").innerHTML = "";
+            document.getElementById("listaOrdenesEstudiosIniciales").innerHTML = "";
             atencionEnCursoIgnorada = false;
 
-            if (mascotaSeleccionadaId && selectModalMascota) {
+            if (selectModalMascota) {
                 selectModalMascota.value = String(mascotaSeleccionadaId);
                 selectModalMascota.disabled = true;
-                ayudaMascotaFija?.classList.remove("d-none");
-                verificarAtencionesEnCursoMascota(mascotaSeleccionadaId);
-            } else if (selectModalMascota) {
-                selectModalMascota.disabled = false;
-                ayudaMascotaFija?.classList.add("d-none");
             }
+
+            verificarAtencionesEnCursoMascota(mascotaSeleccionadaId);
 
             bootstrap.Modal
                 .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
@@ -1390,13 +1831,24 @@ function conectarEventosVistaPrincipal() {
 
     document.getElementById("tablaAtenciones")
         ?.addEventListener("click", evento => {
-            const boton = evento.target.closest('button[data-accion="ver-evoluciones"]');
+            const boton = evento.target.closest("button[data-accion]");
             if (!boton) return;
-            abrirPantallaEvoluciones(boton.dataset.id);
+
+            const accion = boton.dataset.accion;
+            const id = boton.dataset.id;
+
+            if (accion === "ver-evoluciones") {
+                abrirPantallaEvoluciones(id);
+            } else if (accion === "ver-estudios") {
+                const atencion = atencionesActuales.find(item => String(item.id) === String(id));
+                if (atencion) abrirModalEstudiosDeAtencion(atencion);
+            }
         });
 
     document.getElementById("formAtencion")
         ?.addEventListener("submit", guardarAtencion);
+
+    actualizarEstadoBotonNuevaAtencion();
 }
 
 export function inicializarConsultasMedicas() {
