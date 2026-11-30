@@ -3,10 +3,12 @@ import { apiRequest, escaparHTML } from "../api.js";
 let mascotasDisponibles = [];
 let veterinariosDisponibles = [];
 let atencionesActuales = [];
-let evolucionesActuales = [];
 let mascotaSeleccionadaId = "";
-let atencionSeleccionadaId = null;
 let atencionEnCursoIgnorada = false;
+
+// Estado de la pantalla dedicada de evoluciones
+let atencionActivaEvoluciones = null;
+let evolucionesActivas = [];
 
 function formatearFecha(fecha) {
     if (!fecha) return "—";
@@ -106,39 +108,74 @@ function badgeEstadoAtencion(estado) {
     return `<span class="badge text-bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>En curso</span>`;
 }
 
-function esAtencionSeguimiento(tipo) {
-    return tipo === "CIRUGIA" || tipo === "INTERNACION" || tipo === "TRATAMIENTO_DIARIO";
+function puedeVerEvoluciones(atencion, cantidadEvolucionesConocidas = 0) {
+    if (!atencion) return false;
+    return atencion.tipoAtencion !== "CONSULTA" || cantidadEvolucionesConocidas > 0;
 }
 
-export function mostrarConsultasMedicas() {
+function formatearConstantesVitales(registro) {
+    const partes = [];
+    if (registro.peso != null && registro.peso !== "") {
+        partes.push(`Peso: ${registro.peso} kg`);
+    }
+    if (registro.temperatura != null && registro.temperatura !== "") {
+        partes.push(`Temp: ${registro.temperatura} °C`);
+    }
+    if (registro.frecuenciaCardiaca != null && registro.frecuenciaCardiaca !== "") {
+        partes.push(`FC: ${registro.frecuenciaCardiaca} lpm`);
+    }
+    return partes.length > 0 ? partes.join(" · ") : "—";
+}
+
+function obtenerNombreVeterinario(registro) {
+    if (registro?.nombreVeterinario) return registro.nombreVeterinario;
+
+    const vetId = registro?.veterinarioId ?? registro?.veterinario?.id;
+    const vet = veterinariosDisponibles.find(
+        item => String(item.id) === String(vetId)
+    );
+
+    if (vet) return `${vet.nombre} ${vet.apellido}`;
+    return vetId != null ? `Veterinario #${vetId}` : "—";
+}
+
+function obtenerNombreMascota(registro) {
+    if (registro?.nombreMascota) return registro.nombreMascota;
+
+    const mascotaId = registro?.mascotaId ?? registro?.mascota?.id;
+    const mascota = mascotasDisponibles.find(
+        item => String(item.id) === String(mascotaId)
+    );
+
+    if (mascota) return mascota.nombre;
+    return mascotaId != null ? `Mascota #${mascotaId}` : "—";
+}
+
+// ============================================================================
+// PANTALLA PRINCIPAL: ATENCIONES CLÍNICAS
+// ============================================================================
+
+function renderizarVistaPrincipalAtenciones() {
     return `
         <div class="page-heading">
             <div>
                 <h1>Atenciones clínicas</h1>
                 <p class="page-subtitle">
-                    Registrá consultas, cirugías, internaciones y tratamientos diarios, y seguí su evolución clínica.
+                    Consultá el historial clínico de una mascota y registrá atenciones.
                 </p>
             </div>
 
-            <div class="d-flex flex-wrap gap-2">
-                <button type="button"
-                        class="btn btn-outline-primary"
-                        id="btnVerMesActual">
-                    <i class="bi bi-calendar3 me-1"></i>
-                    Atenciones del mes
-                </button>
-                <button type="button"
-                        class="btn btn-success"
-                        id="btnNuevaAtencion">
-                    <i class="bi bi-plus-lg me-2"></i>
-                    Nueva atención
-                </button>
-            </div>
+            <button type="button"
+                    class="btn btn-success"
+                    id="btnNuevaAtencion">
+                <i class="bi bi-plus-lg me-2"></i>
+                Nueva atención
+            </button>
         </div>
 
         <div id="mensajeAtenciones"></div>
 
-        <!-- SELECTOR DE MASCOTA + ALERTAS CLÍNICAS SEPARADAS -->
+        <!-- SELECTOR DE MASCOTA + ALERTAS SEPARADAS DE ALERGIAS Y CONDICIONES CRÓNICAS -->
         <div class="content-card mb-4">
             <div class="content-card-body">
                 <div class="row g-3 align-items-end">
@@ -165,12 +202,12 @@ export function mostrarConsultasMedicas() {
             </div>
         </div>
 
-        <!-- LISTADO DE ATENCIONES CLÍNICAS -->
-        <div class="content-card mb-4">
+        <!-- TABLA COMPLETA DE ATENCIONES CLÍNICAS -->
+        <div class="content-card">
             <div class="content-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <h2 class="h6 mb-0" id="tituloListadoAtenciones">Historial de atenciones</h2>
                 <small class="text-secondary" id="subtituloListadoAtenciones">
-                    Seleccioná una mascota o consultá las atenciones del mes.
+                    Seleccioná una mascota para cargar sus atenciones.
                 </small>
             </div>
 
@@ -178,29 +215,29 @@ export function mostrarConsultasMedicas() {
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>Fecha</th>
-                            <th>Mascota</th>
+                            <th>Fecha / Fin</th>
                             <th>Tipo</th>
-                            <th>Motivo / Diagnóstico</th>
+                            <th>Motivo</th>
+                            <th>Constantes vitales</th>
+                            <th>Diagnóstico</th>
+                            <th>Procedimiento</th>
+                            <th>Observaciones</th>
                             <th>Veterinario</th>
                             <th>Estado</th>
-                            <th class="text-end">Seguimiento</th>
+                            <th class="text-end">Evolución</th>
                         </tr>
                     </thead>
 
                     <tbody id="tablaAtenciones">
                         <tr>
-                            <td colspan="7" class="text-center text-secondary py-4">
-                                Seleccioná una mascota para ver su historial clínico.
+                            <td colspan="10" class="text-center text-secondary py-4">
+                                Seleccioná una mascota para ver sus atenciones clínicas.
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </div>
-
-        <!-- PANEL DE EVOLUCIONES Y CIERRE DE LA ATENCIÓN SELECCIONADA -->
-        <div id="panelEvolucionesAtencion"></div>
 
         <!-- MODAL: NUEVA ATENCIÓN CLÍNICA -->
         <div class="modal fade"
@@ -227,6 +264,9 @@ export function mostrarConsultasMedicas() {
                                     <select id="atencionMascota" class="form-select" required>
                                         <option value="">Seleccioná una mascota</option>
                                     </select>
+                                    <div class="form-text d-none" id="ayudaMascotaFija">
+                                        Se toma automáticamente la mascota seleccionada en pantalla.
+                                    </div>
                                 </div>
 
                                 <div class="col-md-6">
@@ -370,163 +410,498 @@ export function mostrarConsultasMedicas() {
                 </div>
             </div>
         </div>
-
-        <!-- MODAL: NUEVA EVOLUCIÓN CLÍNICA -->
-        <div class="modal fade"
-             id="modalNuevaEvolucion"
-             tabindex="-1"
-             aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Registrar evolución clínica</h5>
-                        <button type="button"
-                                class="btn-close"
-                                data-bs-dismiss="modal"
-                                aria-label="Cerrar"></button>
-                    </div>
-
-                    <form id="formEvolucion">
-                        <div class="modal-body">
-                            <div class="mb-3">
-                                <label for="evolucionFechaHora" class="form-label">
-                                    Fecha y hora *
-                                </label>
-                                <input type="datetime-local"
-                                       id="evolucionFechaHora"
-                                       class="form-control"
-                                       required>
-                            </div>
-
-                            <div class="mb-3">
-                                <label for="evolucionVeterinario" class="form-label">
-                                    Veterinario *
-                                </label>
-                                <select id="evolucionVeterinario" class="form-select" required>
-                                    <option value="">Seleccioná un veterinario</option>
-                                </select>
-                            </div>
-
-                            <div class="row g-3">
-                                <div class="col-4">
-                                    <label for="evolucionPeso" class="form-label">
-                                        Peso (kg)
-                                    </label>
-                                    <input type="number"
-                                           step="0.01"
-                                           min="0"
-                                           id="evolucionPeso"
-                                           class="form-control">
-                                </div>
-
-                                <div class="col-4">
-                                    <label for="evolucionTemperatura" class="form-label">
-                                        Temp. (°C)
-                                    </label>
-                                    <input type="number"
-                                           step="0.1"
-                                           min="30"
-                                           max="45"
-                                           id="evolucionTemperatura"
-                                           class="form-control">
-                                </div>
-
-                                <div class="col-4">
-                                    <label for="evolucionFC" class="form-label">
-                                        FC (lpm)
-                                    </label>
-                                    <input type="number"
-                                           step="1"
-                                           min="0"
-                                           id="evolucionFC"
-                                           class="form-control">
-                                </div>
-                            </div>
-
-                            <div class="mt-3">
-                                <label for="evolucionNotas" class="form-label">
-                                    Notas de evolución *
-                                </label>
-                                <textarea id="evolucionNotas"
-                                          class="form-control"
-                                          rows="4"
-                                          placeholder="Describí cómo evolucionó el paciente, medicación aplicada, respuesta al tratamiento..."
-                                          required></textarea>
-                            </div>
-                        </div>
-
-                        <div class="modal-footer">
-                            <button type="button"
-                                    class="btn btn-light"
-                                    data-bs-dismiss="modal">
-                                Cancelar
-                            </button>
-                            <button type="submit"
-                                    id="btnGuardarEvolucion"
-                                    class="btn btn-primary">
-                                Guardar evolución
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-
-        <!-- MODAL: CERRAR / EDITAR ESTADO Y FECHA FIN DE ATENCIÓN -->
-        <div class="modal fade"
-             id="modalEstadoAtencion"
-             tabindex="-1"
-             aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Actualizar estado de atención</h5>
-                        <button type="button"
-                                class="btn-close"
-                                data-bs-dismiss="modal"
-                                aria-label="Cerrar"></button>
-                    </div>
-
-                    <form id="formEstadoAtencion">
-                        <div class="modal-body">
-                            <div class="mb-3">
-                                <label for="estadoAtencionSelect" class="form-label">
-                                    Estado *
-                                </label>
-                                <select id="estadoAtencionSelect" class="form-select" required>
-                                    <option value="EN_CURSO">En curso</option>
-                                    <option value="FINALIZADA">Finalizada (alta clínica)</option>
-                                </select>
-                            </div>
-
-                            <div class="mb-3">
-                                <label for="fechaFinAtencionInput" class="form-label">
-                                    Fecha de fin *
-                                </label>
-                                <input type="date"
-                                       id="fechaFinAtencionInput"
-                                       class="form-control"
-                                       required>
-                            </div>
-                        </div>
-
-                        <div class="modal-footer">
-                            <button type="button"
-                                    class="btn btn-light"
-                                    data-bs-dismiss="modal">
-                                Cancelar
-                            </button>
-                            <button type="submit"
-                                    id="btnGuardarEstadoAtencion"
-                                    class="btn btn-success">
-                                Guardar cambios
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
     `;
+}
+
+// ============================================================================
+// PANTALLA DEDICADA: EVOLUCIONES DE UNA ATENCIÓN
+// ============================================================================
+
+function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
+    const estaFinalizada = atencion.estado === "FINALIZADA";
+
+    const filasEvoluciones = evoluciones.length === 0
+        ? `
+            <tr>
+                <td colspan="4" class="text-center text-secondary py-4">
+                    Todavía no hay evoluciones registradas para esta atención.
+                </td>
+            </tr>
+        `
+        : evoluciones.map(ev => {
+            const signos = formatearConstantesVitales(ev);
+            return `
+                <tr>
+                    <td class="text-nowrap fw-medium">${formatearFechaHora(ev.fechaHora)}</td>
+                    <td class="text-break">${escaparHTML(ev.notasEvolucion || "—")}</td>
+                    <td class="small text-secondary">${escaparHTML(signos)}</td>
+                    <td>${escaparHTML(obtenerNombreVeterinario(ev))}</td>
+                </tr>
+            `;
+        }).join("");
+
+    return `
+        <div class="page-heading">
+            <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <h1 class="mb-0">Evoluciones clínicas</h1>
+                    ${badgeTipoAtencion(atencion.tipoAtencion)}
+                    ${badgeEstadoAtencion(atencion.estado)}
+                </div>
+                <p class="page-subtitle">
+                    Seguimiento de <strong>${escaparHTML(obtenerNombreMascota(atencion))}</strong> · Motivo: ${escaparHTML(atencion.motivo || "—")}
+                </p>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button"
+                        class="btn btn-outline-secondary"
+                        id="btnVolverAAtenciones">
+                    <i class="bi bi-arrow-left me-1"></i>
+                    Volver a atenciones
+                </button>
+                ${
+                    !estaFinalizada
+                        ? `
+                            <button type="button"
+                                    class="btn btn-primary"
+                                    id="btnAbrirNuevaEvolucionPantalla">
+                                <i class="bi bi-plus-circle me-1"></i>
+                                Nueva evolución
+                            </button>
+                            <button type="button"
+                                    class="btn btn-success"
+                                    id="btnFinalizarAtencionPantalla">
+                                <i class="bi bi-check2-circle me-1"></i>
+                                Finalizar atención
+                            </button>
+                        `
+                        : ""
+                }
+            </div>
+        </div>
+
+        <div id="mensajeEvolucionesPantalla"></div>
+
+        <!-- RESUMEN COMPLETO DE LA ATENCIÓN DE ORIGEN -->
+        <div class="content-card mb-4">
+            <div class="content-card-header">
+                <h2 class="h6 mb-0">Datos de la atención clínica</h2>
+            </div>
+            <div class="content-card-body">
+                <div class="row g-3 small">
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <div class="text-secondary">Fecha inicio</div>
+                        <div class="fw-medium">${formatearFecha(atencion.fecha)}</div>
+                    </div>
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <div class="text-secondary">Fecha fin</div>
+                        <div class="fw-medium">${formatearFecha(atencion.fechaFin)}</div>
+                    </div>
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <div class="text-secondary">Veterinario</div>
+                        <div class="fw-medium">${escaparHTML(obtenerNombreVeterinario(atencion))}</div>
+                    </div>
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <div class="text-secondary">Constantes iniciales</div>
+                        <div class="fw-medium">${escaparHTML(formatearConstantesVitales(atencion))}</div>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <div class="text-secondary">Diagnóstico</div>
+                        <div class="text-break">${escaparHTML(atencion.diagnostico || "—")}</div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="text-secondary">Detalle del procedimiento</div>
+                        <div class="text-break">${escaparHTML(atencion.detalleProcedimiento || "—")}</div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="text-secondary">Observaciones</div>
+                        <div class="text-break">${escaparHTML(atencion.observaciones || "—")}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TABLA DE EVOLUCIONES -->
+        <div class="content-card">
+            <div class="content-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h2 class="h6 mb-0">Registro de evoluciones (${evoluciones.length})</h2>
+                ${
+                    estaFinalizada
+                        ? `<span class="small text-success fw-medium"><i class="bi bi-lock-fill me-1"></i>Atención finalizada — registro cerrado</span>`
+                        : `<span class="small text-secondary">Cargá cada control o evolución hasta dar el alta</span>`
+                }
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Fecha y hora</th>
+                            <th>Notas de evolución</th>
+                            <th>Constantes vitales</th>
+                            <th>Veterinario</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyEvolucionesPantalla">
+                        ${filasEvoluciones}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        ${
+            !estaFinalizada
+                ? `
+                    <!-- MODAL NUEVA EVOLUCIÓN -->
+                    <div class="modal fade"
+                         id="modalNuevaEvolucion"
+                         tabindex="-1"
+                         aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">Nueva evolución clínica</h5>
+                                    <button type="button"
+                                            class="btn-close"
+                                            data-bs-dismiss="modal"
+                                            aria-label="Cerrar"></button>
+                                </div>
+
+                                <form id="formEvolucion">
+                                    <div class="modal-body">
+                                        <div class="mb-3">
+                                            <label for="evolucionFechaHora" class="form-label">
+                                                Fecha y hora *
+                                            </label>
+                                            <input type="datetime-local"
+                                                   id="evolucionFechaHora"
+                                                   class="form-control"
+                                                   required>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label for="evolucionVeterinario" class="form-label">
+                                                Veterinario *
+                                            </label>
+                                            <select id="evolucionVeterinario" class="form-select" required>
+                                                <option value="">Seleccioná un veterinario</option>
+                                                ${veterinariosDisponibles.map(v => `
+                                                    <option value="${escaparHTML(v.id)}" ${String(v.id) === String(atencion.veterinarioId) ? "selected" : ""}>
+                                                        ${escaparHTML(v.nombre)} ${escaparHTML(v.apellido)}
+                                                    </option>
+                                                `).join("")}
+                                            </select>
+                                        </div>
+
+                                        <div class="row g-3">
+                                            <div class="col-4">
+                                                <label for="evolucionPeso" class="form-label">
+                                                    Peso (kg)
+                                                </label>
+                                                <input type="number"
+                                                       step="0.01"
+                                                       min="0"
+                                                       id="evolucionPeso"
+                                                       class="form-control">
+                                            </div>
+
+                                            <div class="col-4">
+                                                <label for="evolucionTemperatura" class="form-label">
+                                                    Temp. (°C)
+                                                </label>
+                                                <input type="number"
+                                                       step="0.1"
+                                                       min="30"
+                                                       max="45"
+                                                       id="evolucionTemperatura"
+                                                       class="form-control">
+                                            </div>
+
+                                            <div class="col-4">
+                                                <label for="evolucionFC" class="form-label">
+                                                    FC (lpm)
+                                                </label>
+                                                <input type="number"
+                                                       step="1"
+                                                       min="0"
+                                                       id="evolucionFC"
+                                                       class="form-control">
+                                            </div>
+                                        </div>
+
+                                        <div class="mt-3">
+                                            <label for="evolucionNotas" class="form-label">
+                                                Notas de evolución *
+                                            </label>
+                                            <textarea id="evolucionNotas"
+                                                      class="form-control"
+                                                      rows="4"
+                                                      required></textarea>
+                                        </div>
+                                    </div>
+
+                                    <div class="modal-footer">
+                                        <button type="button"
+                                                class="btn btn-light"
+                                                data-bs-dismiss="modal">
+                                            Cancelar
+                                        </button>
+                                        <button type="submit"
+                                                id="btnGuardarEvolucion"
+                                                class="btn btn-primary">
+                                            Guardar evolución
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- MODAL FINALIZAR ATENCIÓN -->
+                    <div class="modal fade"
+                         id="modalFinalizarAtencion"
+                         tabindex="-1"
+                         aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">Finalizar atención clínica</h5>
+                                    <button type="button"
+                                            class="btn-close"
+                                            data-bs-dismiss="modal"
+                                            aria-label="Cerrar"></button>
+                                </div>
+
+                                <form id="formFinalizarAtencion">
+                                    <div class="modal-body">
+                                        <p class="small text-secondary">
+                                            Al marcar esta atención como <strong>Finalizada</strong>, se registrará el alta del proceso.
+                                        </p>
+                                        <div class="mb-3">
+                                            <label for="fechaFinFinalizarInput" class="form-label">
+                                                Fecha de fin *
+                                            </label>
+                                            <input type="date"
+                                                   id="fechaFinFinalizarInput"
+                                                   class="form-control"
+                                                   value="${fechaActualLocal()}"
+                                                   required>
+                                        </div>
+                                    </div>
+
+                                    <div class="modal-footer">
+                                        <button type="button"
+                                                class="btn btn-light"
+                                                data-bs-dismiss="modal">
+                                            Cancelar
+                                        </button>
+                                        <button type="submit"
+                                                id="btnConfirmarFinalizarAtencion"
+                                                class="btn btn-success">
+                                            Marcar como finalizada
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                `
+                : ""
+        }
+    `;
+}
+
+async function abrirPantallaEvoluciones(atencionId) {
+    const atencion = atencionesActuales.find(item => String(item.id) === String(atencionId));
+    if (!atencion) return;
+
+    atencionActivaEvoluciones = atencion;
+    evolucionesActivas = [];
+
+    const appContent = document.getElementById("app-content");
+    if (!appContent) return;
+
+    appContent.innerHTML = renderizarPantallaEvoluciones(atencionActivaEvoluciones, []);
+    conectarEventosPantallaEvoluciones();
+
+    const tbody = document.getElementById("tbodyEvolucionesPantalla");
+    if (tbody) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center text-secondary py-4">
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    Cargando evoluciones...
+                </td>
+            </tr>
+        `;
+    }
+
+    try {
+        const datos = await apiRequest(
+            `/evolucion/${encodeURIComponent(atencion.id)}/evoluciones`
+        );
+        evolucionesActivas = Array.isArray(datos) ? datos : [];
+        appContent.innerHTML = renderizarPantallaEvoluciones(atencionActivaEvoluciones, evolucionesActivas);
+        conectarEventosPantallaEvoluciones();
+    } catch (error) {
+        console.error("Error al cargar evoluciones:", error);
+        evolucionesActivas = [];
+        appContent.innerHTML = renderizarPantallaEvoluciones(atencionActivaEvoluciones, []);
+        conectarEventosPantallaEvoluciones();
+        const msgBox = document.getElementById("mensajeEvolucionesPantalla");
+        if (msgBox) {
+            msgBox.innerHTML = `
+                <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                    No se pudieron cargar las evoluciones: ${escaparHTML(error.message)}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                </div>
+            `;
+        }
+    }
+}
+
+function conectarEventosPantallaEvoluciones() {
+    document.getElementById("btnVolverAAtenciones")
+        ?.addEventListener("click", async () => {
+            atencionActivaEvoluciones = null;
+            evolucionesActivas = [];
+            const appContent = document.getElementById("app-content");
+            if (!appContent) return;
+            appContent.innerHTML = renderizarVistaPrincipalAtenciones();
+            conectarEventosVistaPrincipal();
+            await cargarMascotasYVeterinarios();
+            if (mascotaSeleccionadaId) {
+                const filtro = document.getElementById("filtroMascotaAtencion");
+                if (filtro) filtro.value = String(mascotaSeleccionadaId);
+                await cargarAtencionesPorMascota(mascotaSeleccionadaId);
+            }
+        });
+
+    document.getElementById("btnAbrirNuevaEvolucionPantalla")
+        ?.addEventListener("click", () => {
+            document.getElementById("formEvolucion")?.reset();
+            const fechaInput = document.getElementById("evolucionFechaHora");
+            if (fechaInput) fechaInput.value = obtenerFechaHoraLocalInput();
+            bootstrap.Modal
+                .getOrCreateInstance(document.getElementById("modalNuevaEvolucion"))
+                .show();
+        });
+
+    document.getElementById("btnFinalizarAtencionPantalla")
+        ?.addEventListener("click", () => {
+            const fechaFinInput = document.getElementById("fechaFinFinalizarInput");
+            if (fechaFinInput) {
+                fechaFinInput.value = atencionActivaEvoluciones?.fechaFin || fechaActualLocal();
+            }
+            bootstrap.Modal
+                .getOrCreateInstance(document.getElementById("modalFinalizarAtencion"))
+                .show();
+        });
+
+    document.getElementById("formEvolucion")
+        ?.addEventListener("submit", async evento => {
+            evento.preventDefault();
+            if (!atencionActivaEvoluciones || atencionActivaEvoluciones.estado === "FINALIZADA") return;
+
+            const fechaHoraRaw = document.getElementById("evolucionFechaHora").value;
+            const veterinarioId = document.getElementById("evolucionVeterinario").value;
+            const notasEvolucion = document.getElementById("evolucionNotas").value.trim();
+
+            if (!fechaHoraRaw || !veterinarioId || !notasEvolucion) return;
+
+            const pesoRaw = document.getElementById("evolucionPeso").value;
+            const tempRaw = document.getElementById("evolucionTemperatura").value;
+            const fcRaw = document.getElementById("evolucionFC").value;
+
+            const btn = document.getElementById("btnGuardarEvolucion");
+            btn.disabled = true;
+
+            try {
+                await apiRequest("/evolucion", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        fechaHora: normalizarLocalDateTime(fechaHoraRaw),
+                        peso: pesoRaw !== "" ? Number(pesoRaw) : null,
+                        temperatura: tempRaw !== "" ? Number(tempRaw) : null,
+                        frecuenciaCardiaca: fcRaw !== "" ? Number(fcRaw) : null,
+                        notasEvolucion,
+                        atencionId: Number(atencionActivaEvoluciones.id),
+                        veterinarioId: Number(veterinarioId)
+                    })
+                });
+
+                bootstrap.Modal
+                    .getOrCreateInstance(document.getElementById("modalNuevaEvolucion"))
+                    .hide();
+
+                await abrirPantallaEvoluciones(atencionActivaEvoluciones.id);
+            } catch (error) {
+                console.error("Error al guardar evolución:", error);
+                alert(error.message);
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+    document.getElementById("formFinalizarAtencion")
+        ?.addEventListener("submit", async evento => {
+            evento.preventDefault();
+            if (!atencionActivaEvoluciones) return;
+
+            const fechaFin = document.getElementById("fechaFinFinalizarInput").value;
+            if (!fechaFin) return;
+
+            const btn = document.getElementById("btnConfirmarFinalizarAtencion");
+            btn.disabled = true;
+
+            try {
+                const actualizada = await apiRequest(
+                    `/consultas-medicas/${encodeURIComponent(atencionActivaEvoluciones.id)}/editar`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                            fechaFin,
+                            estadoAtencionClinica: "FINALIZADA"
+                        })
+                    }
+                );
+
+                bootstrap.Modal
+                    .getOrCreateInstance(document.getElementById("modalFinalizarAtencion"))
+                    .hide();
+
+                atencionActivaEvoluciones = {
+                    ...atencionActivaEvoluciones,
+                    ...(actualizada || {}),
+                    fechaFin,
+                    estado: "FINALIZADA"
+                };
+
+                const appContent = document.getElementById("app-content");
+                if (appContent) {
+                    appContent.innerHTML = renderizarPantallaEvoluciones(
+                        atencionActivaEvoluciones,
+                        evolucionesActivas
+                    );
+                    conectarEventosPantallaEvoluciones();
+                }
+            } catch (error) {
+                console.error("Error al finalizar atención:", error);
+                alert(error.message);
+            } finally {
+                btn.disabled = false;
+            }
+        });
+}
+
+// ============================================================================
+// LÓGICA DE ATENCIONES CLÍNICAS
+// ============================================================================
+
+export function mostrarConsultasMedicas() {
+    return renderizarVistaPrincipalAtenciones();
 }
 
 export const mostrarAtencionesClinicas = mostrarConsultasMedicas;
@@ -706,9 +1081,7 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
                 if (filtroSelect) filtroSelect.value = String(idMasc);
 
                 await cargarAtencionesPorMascota(idMasc);
-                await seleccionarAtencion(atencionId);
-
-                document.getElementById("btnAbrirNuevaEvolucion")?.click();
+                await abrirPantallaEvoluciones(atencionId);
             });
 
         document.getElementById("btnAbrirAtencionNuevaDeTodasFormas")
@@ -725,7 +1098,6 @@ async function cargarMascotasYVeterinarios() {
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
     const selectModalVet = document.getElementById("atencionVeterinario");
-    const selectEvoVet = document.getElementById("evolucionVeterinario");
 
     try {
         const [paginaMascotas, vets] = await Promise.all([
@@ -751,24 +1123,24 @@ async function cargarMascotasYVeterinarios() {
 
         if (selectFiltro) {
             selectFiltro.innerHTML = `<option value="">Seleccioná una mascota</option>${opcionesMascotas}`;
+            if (mascotaSeleccionadaId) {
+                selectFiltro.value = String(mascotaSeleccionadaId);
+            }
         }
 
         if (selectModalMascota) {
             selectModalMascota.innerHTML = `<option value="">Seleccioná una mascota</option>${opcionesMascotas}`;
         }
 
-        const opcionesVets = veterinariosDisponibles.map(v => `
-            <option value="${escaparHTML(v.id)}">
-                ${escaparHTML(v.nombre)} ${escaparHTML(v.apellido)}
-            </option>
-        `).join("");
-
         if (selectModalVet) {
-            selectModalVet.innerHTML = `<option value="">Seleccioná un veterinario</option>${opcionesVets}`;
-        }
-
-        if (selectEvoVet) {
-            selectEvoVet.innerHTML = `<option value="">Seleccioná un veterinario</option>${opcionesVets}`;
+            selectModalVet.innerHTML = `
+                <option value="">Seleccioná un veterinario</option>
+                ${veterinariosDisponibles.map(v => `
+                    <option value="${escaparHTML(v.id)}">
+                        ${escaparHTML(v.nombre)} ${escaparHTML(v.apellido)}
+                    </option>
+                `).join("")}
+            `;
         }
     } catch (error) {
         console.error("Error al cargar mascotas/veterinarios:", error);
@@ -776,43 +1148,26 @@ async function cargarMascotasYVeterinarios() {
     }
 }
 
-function obtenerNombreVeterinario(registro) {
-    if (registro.nombreVeterinario) return registro.nombreVeterinario;
-
-    const vetId = registro.veterinarioId ?? registro.veterinario?.id;
-    const vet = veterinariosDisponibles.find(
-        item => String(item.id) === String(vetId)
-    );
-
-    if (vet) return `${vet.nombre} ${vet.apellido}`;
-    return vetId != null ? `Veterinario #${vetId}` : "—";
-}
-
-function obtenerNombreMascota(registro) {
-    if (registro.nombreMascota) return registro.nombreMascota;
-
-    const mascotaId = registro.mascotaId ?? registro.mascota?.id;
-    const mascota = mascotasDisponibles.find(
-        item => String(item.id) === String(mascotaId)
-    );
-
-    if (mascota) return mascota.nombre;
-    return mascotaId != null ? `Mascota #${mascotaId}` : "—";
-}
-
 function renderizarAtenciones() {
     const tabla = document.getElementById("tablaAtenciones");
     if (!tabla) return;
 
+    if (!mascotaSeleccionadaId) {
+        tabla.innerHTML = `
+            <tr>
+                <td colspan="10" class="text-center text-secondary py-4">
+                    Seleccioná una mascota para ver sus atenciones clínicas.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
     if (atencionesActuales.length === 0) {
         tabla.innerHTML = `
             <tr>
-                <td colspan="7" class="text-center text-secondary py-4">
-                    ${
-                        mascotaSeleccionadaId
-                            ? "Esta mascota todavía no tiene atenciones registradas."
-                            : "Seleccioná una mascota o tocá \"Atenciones del mes\"."
-                    }
+                <td colspan="10" class="text-center text-secondary py-4">
+                    Esta mascota todavía no tiene atenciones registradas.
                 </td>
             </tr>
         `;
@@ -820,11 +1175,10 @@ function renderizarAtenciones() {
     }
 
     tabla.innerHTML = atencionesActuales.map(a => {
-        const seleccionada = String(a.id) === String(atencionSeleccionadaId);
-        const requiereSeguimiento = esAtencionSeguimiento(a.tipoAtencion);
+        const mostrarBotonEvo = puedeVerEvoluciones(a);
 
         return `
-            <tr class="${seleccionada ? "table-active" : ""}">
+            <tr>
                 <td class="text-nowrap">
                     <div class="fw-medium">${formatearFecha(a.fecha)}</div>
                     ${
@@ -833,259 +1187,41 @@ function renderizarAtenciones() {
                             : ""
                     }
                 </td>
-                <td class="fw-medium">${escaparHTML(obtenerNombreMascota(a))}</td>
                 <td>${badgeTipoAtencion(a.tipoAtencion)}</td>
-                <td>
-                    <div class="fw-medium">${escaparHTML(a.motivo || "—")}</div>
-                    ${
-                        a.diagnostico
-                            ? `<small class="text-secondary d-block">Dx: ${escaparHTML(a.diagnostico)}</small>`
-                            : ""
-                    }
-                </td>
+                <td class="fw-medium">${escaparHTML(a.motivo || "—")}</td>
+                <td class="small text-secondary">${escaparHTML(formatearConstantesVitales(a))}</td>
+                <td class="small">${escaparHTML(a.diagnostico || "—")}</td>
+                <td class="small">${escaparHTML(a.detalleProcedimiento || "—")}</td>
+                <td class="small">${escaparHTML(a.observaciones || "—")}</td>
                 <td>${escaparHTML(obtenerNombreVeterinario(a))}</td>
                 <td>${badgeEstadoAtencion(a.estado)}</td>
                 <td class="text-end text-nowrap">
-                    <button type="button"
-                            class="btn btn-sm ${requiereSeguimiento ? "btn-primary" : "btn-outline-primary"}"
-                            data-accion="ver-evoluciones"
-                            data-id="${escaparHTML(a.id)}">
-                        <i class="bi bi-journal-medical me-1"></i>
-                        ${requiereSeguimiento ? "Evoluciones" : "Detalle / Evol."}
-                    </button>
+                    ${
+                        mostrarBotonEvo
+                            ? `
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-primary"
+                                        data-accion="ver-evoluciones"
+                                        data-id="${escaparHTML(a.id)}">
+                                    <i class="bi bi-journal-medical me-1"></i>
+                                    Ver evoluciones
+                                </button>
+                            `
+                            : `<span class="text-secondary small">—</span>`
+                    }
                 </td>
             </tr>
         `;
     }).join("");
 }
 
-function renderizarPanelEvoluciones() {
-    const panel = document.getElementById("panelEvolucionesAtencion");
-    if (!panel) return;
-
-    const atencion = atencionesActuales.find(
-        item => String(item.id) === String(atencionSeleccionadaId)
-    );
-
-    if (!atencion) {
-        panel.innerHTML = "";
-        return;
-    }
-
-    const esSeguimiento = esAtencionSeguimiento(atencion.tipoAtencion);
-    const estaFinalizada = atencion.estado === "FINALIZADA";
-
-    const constantesHtml = [
-        atencion.peso != null ? `<span class="badge bg-light text-dark border">Peso: ${escaparHTML(atencion.peso)} kg</span>` : "",
-        atencion.temperatura != null ? `<span class="badge bg-light text-dark border">Temp: ${escaparHTML(atencion.temperatura)} °C</span>` : "",
-        atencion.frecuenciaCardiaca != null ? `<span class="badge bg-light text-dark border">FC: ${escaparHTML(atencion.frecuenciaCardiaca)} lpm</span>` : ""
-    ].filter(Boolean).join("");
-
-    const filasEvoluciones = evolucionesActuales.length === 0
-        ? `
-            <tr>
-                <td colspan="3" class="text-center text-secondary py-4">
-                    ${
-                        esSeguimiento
-                            ? "Todavía no se registraron evoluciones para este proceso."
-                            : "No hay evoluciones cargadas para esta atención."
-                    }
-                </td>
-            </tr>
-        `
-        : evolucionesActuales.map(ev => {
-            const signos = [
-                ev.peso != null ? `${ev.peso} kg` : null,
-                ev.temperatura != null ? `${ev.temperatura} °C` : null,
-                ev.frecuenciaCardiaca != null ? `${ev.frecuenciaCardiaca} lpm` : null
-            ].filter(Boolean).join(" · ");
-
-            return `
-                <tr>
-                    <td class="text-nowrap">${formatearFechaHora(ev.fechaHora)}</td>
-                    <td>
-                        <div class="fw-medium">${escaparHTML(ev.notasEvolucion || "—")}</div>
-                        ${
-                            signos
-                                ? `<small class="text-secondary">${escaparHTML(signos)}</small>`
-                                : ""
-                        }
-                    </td>
-                    <td>${escaparHTML(obtenerNombreVeterinario(ev))}</td>
-                </tr>
-            `;
-        }).join("");
-
-    panel.innerHTML = `
-        <div class="content-card">
-            <div class="content-card-header d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                        <h2 class="h6 mb-0">
-                            ${escaparHTML(formatearTipoAtencion(atencion.tipoAtencion))} — ${escaparHTML(obtenerNombreMascota(atencion))}
-                        </h2>
-                        ${badgeEstadoAtencion(atencion.estado)}
-                    </div>
-                    <div class="small text-secondary">
-                        Motivo: <strong class="text-dark">${escaparHTML(atencion.motivo || "—")}</strong>
-                        ${
-                            atencion.detalleProcedimiento
-                                ? ` · Procedimiento: <strong class="text-dark">${escaparHTML(atencion.detalleProcedimiento)}</strong>`
-                                : ""
-                        }
-                    </div>
-                    ${
-                        constantesHtml || atencion.observaciones
-                            ? `
-                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-                                    ${constantesHtml}
-                                    ${
-                                        atencion.observaciones
-                                            ? `<span class="small text-secondary">Obs: ${escaparHTML(atencion.observaciones)}</span>`
-                                            : ""
-                                    }
-                                </div>
-                            `
-                            : ""
-                    }
-                </div>
-
-                <div class="d-flex flex-wrap gap-2">
-                    ${
-                        !estaFinalizada
-                            ? `
-                                <button type="button"
-                                        class="btn btn-sm btn-primary"
-                                        id="btnAbrirNuevaEvolucion">
-                                    <i class="bi bi-plus-circle me-1"></i>
-                                    Nueva evolución
-                                </button>
-                                <button type="button"
-                                        class="btn btn-sm btn-success"
-                                        id="btnFinalizarAtencion">
-                                    <i class="bi bi-check2-circle me-1"></i>
-                                    Dar de alta / Finalizar
-                                </button>
-                            `
-                            : `
-                                <button type="button"
-                                        class="btn btn-sm btn-outline-secondary"
-                                        id="btnReabrirAtencion">
-                                    <i class="bi bi-arrow-counterclockwise me-1"></i>
-                                    Reabrir / Editar fecha fin
-                                </button>
-                            `
-                    }
-                </div>
-            </div>
-
-            ${
-                esSeguimiento && !estaFinalizada
-                    ? `
-                        <div class="px-4 py-2 bg-info-subtle text-info-emphasis small border-bottom">
-                            <i class="bi bi-info-circle me-1"></i>
-                            Este registro es de tipo <strong>${escaparHTML(formatearTipoAtencion(atencion.tipoAtencion))}</strong>: cargá las evoluciones periódicas aquí y, cuando el veterinario dé el alta, marcalo como <strong>Finalizada</strong>.
-                        </div>
-                    `
-                    : ""
-            }
-
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Fecha y hora</th>
-                            <th>Notas de evolución y controles</th>
-                            <th>Veterinario</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tablaEvoluciones">
-                        ${filasEvoluciones}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    `;
-
-    document.getElementById("btnAbrirNuevaEvolucion")
-        ?.addEventListener("click", () => {
-            document.getElementById("formEvolucion").reset();
-            document.getElementById("evolucionFechaHora").value =
-                obtenerFechaHoraLocalInput();
-            if (atencion.veterinarioId) {
-                document.getElementById("evolucionVeterinario").value =
-                    String(atencion.veterinarioId);
-            }
-            bootstrap.Modal
-                .getOrCreateInstance(document.getElementById("modalNuevaEvolucion"))
-                .show();
-        });
-
-    document.getElementById("btnFinalizarAtencion")
-        ?.addEventListener("click", () => {
-            document.getElementById("estadoAtencionSelect").value = "FINALIZADA";
-            document.getElementById("fechaFinAtencionInput").value =
-                atencion.fechaFin || fechaActualLocal();
-            bootstrap.Modal
-                .getOrCreateInstance(document.getElementById("modalEstadoAtencion"))
-                .show();
-        });
-
-    document.getElementById("btnReabrirAtencion")
-        ?.addEventListener("click", () => {
-            document.getElementById("estadoAtencionSelect").value = "EN_CURSO";
-            document.getElementById("fechaFinAtencionInput").value =
-                atencion.fechaFin || fechaActualLocal();
-            bootstrap.Modal
-                .getOrCreateInstance(document.getElementById("modalEstadoAtencion"))
-                .show();
-        });
-}
-
-async function seleccionarAtencion(atencionId) {
-    atencionSeleccionadaId = atencionId;
-    evolucionesActuales = [];
-    renderizarAtenciones();
-    renderizarPanelEvoluciones();
-
-    if (!atencionId) return;
-
-    const tbodyEvo = document.getElementById("tablaEvoluciones");
-    if (tbodyEvo) {
-        tbodyEvo.innerHTML = `
-            <tr>
-                <td colspan="3" class="text-center text-secondary py-3">
-                    <span class="spinner-border spinner-border-sm me-2"></span>
-                    Cargando evoluciones...
-                </td>
-            </tr>
-        `;
-    }
-
-    try {
-        const datos = await apiRequest(
-            `/evolucion/${encodeURIComponent(atencionId)}/evoluciones`
-        );
-        evolucionesActuales = Array.isArray(datos) ? datos : [];
-        renderizarPanelEvoluciones();
-    } catch (error) {
-        console.error("Error al cargar evoluciones:", error);
-        evolucionesActuales = [];
-        renderizarPanelEvoluciones();
-        mostrarMensaje(`No se pudieron cargar las evoluciones: ${error.message}`, "warning");
-    }
-}
-
 async function cargarAtencionesPorMascota(mascotaId) {
     mascotaSeleccionadaId = mascotaId || "";
-    atencionSeleccionadaId = null;
-    evolucionesActuales = [];
 
     const mascota = mascotasDisponibles.find(
         item => String(item.id) === String(mascotaSeleccionadaId)
     );
     renderizarAlertasClinicasMascota(mascota);
-    renderizarPanelEvoluciones();
 
     const titulo = document.getElementById("tituloListadoAtenciones");
     const subtitulo = document.getElementById("subtituloListadoAtenciones");
@@ -1093,7 +1229,7 @@ async function cargarAtencionesPorMascota(mascotaId) {
 
     if (!mascotaSeleccionadaId) {
         if (titulo) titulo.textContent = "Historial de atenciones";
-        if (subtitulo) subtitulo.textContent = "Seleccioná una mascota o consultá las atenciones del mes.";
+        if (subtitulo) subtitulo.textContent = "Seleccioná una mascota para cargar sus atenciones.";
         atencionesActuales = [];
         renderizarAtenciones();
         return;
@@ -1104,7 +1240,7 @@ async function cargarAtencionesPorMascota(mascotaId) {
 
     tabla.innerHTML = `
         <tr>
-            <td colspan="7" class="text-center text-secondary py-4">
+            <td colspan="10" class="text-center text-secondary py-4">
                 <span class="spinner-border spinner-border-sm me-2"></span>
                 Cargando atenciones...
             </td>
@@ -1122,51 +1258,7 @@ async function cargarAtencionesPorMascota(mascotaId) {
         atencionesActuales = [];
         tabla.innerHTML = `
             <tr>
-                <td colspan="7" class="text-center text-danger py-4">
-                    ${escaparHTML(error.message)}
-                </td>
-            </tr>
-        `;
-    }
-}
-
-async function cargarAtencionesMesActual() {
-    mascotaSeleccionadaId = "";
-    atencionSeleccionadaId = null;
-    evolucionesActuales = [];
-
-    const filtroSelect = document.getElementById("filtroMascotaAtencion");
-    if (filtroSelect) filtroSelect.value = "";
-
-    renderizarAlertasClinicasMascota(null);
-    renderizarPanelEvoluciones();
-
-    const titulo = document.getElementById("tituloListadoAtenciones");
-    const subtitulo = document.getElementById("subtituloListadoAtenciones");
-    const tabla = document.getElementById("tablaAtenciones");
-
-    if (titulo) titulo.textContent = "Atenciones del mes actual";
-    if (subtitulo) subtitulo.textContent = "Listado general del mes en curso";
-
-    tabla.innerHTML = `
-        <tr>
-            <td colspan="7" class="text-center text-secondary py-4">
-                <span class="spinner-border spinner-border-sm me-2"></span>
-                Cargando atenciones del mes...
-            </td>
-        </tr>
-    `;
-
-    try {
-        const datos = await apiRequest("/consultas-medicas/mesActual");
-        atencionesActuales = Array.isArray(datos) ? datos : [];
-        renderizarAtenciones();
-    } catch (error) {
-        console.error("Error al cargar atenciones del mes:", error);
-        atencionesActuales = [];
-        tabla.innerHTML = `
-            <tr>
-                <td colspan="7" class="text-center text-danger py-4">
+                <td colspan="10" class="text-center text-danger py-4">
                     ${escaparHTML(error.message)}
                 </td>
             </tr>
@@ -1244,8 +1336,8 @@ async function guardarAtencion(evento) {
         if (filtroSelect) filtroSelect.value = String(mascotaId);
         await cargarAtencionesPorMascota(mascotaId);
 
-        if (creada?.id && esAtencionSeguimiento(creada.tipoAtencion)) {
-            await seleccionarAtencion(creada.id);
+        if (creada?.id && puedeVerEvoluciones(creada)) {
+            await abrirPantallaEvoluciones(creada.id);
         }
     } catch (error) {
         console.error("Error al guardar atención:", error);
@@ -1255,117 +1347,10 @@ async function guardarAtencion(evento) {
     }
 }
 
-async function guardarEvolucion(evento) {
-    evento.preventDefault();
-
-    if (!atencionSeleccionadaId) {
-        mostrarMensaje("Seleccioná primero una atención clínica.", "warning");
-        return;
-    }
-
-    const fechaHoraRaw = document.getElementById("evolucionFechaHora").value;
-    const veterinarioId = document.getElementById("evolucionVeterinario").value;
-    const notasEvolucion = document.getElementById("evolucionNotas").value.trim();
-
-    if (!fechaHoraRaw || !veterinarioId || !notasEvolucion) {
-        mostrarMensaje("Completá fecha y hora, veterinario y notas de evolución.", "warning");
-        return;
-    }
-
-    const pesoRaw = document.getElementById("evolucionPeso").value;
-    const tempRaw = document.getElementById("evolucionTemperatura").value;
-    const fcRaw = document.getElementById("evolucionFC").value;
-
-    const payload = {
-        fechaHora: normalizarLocalDateTime(fechaHoraRaw),
-        peso: pesoRaw !== "" ? Number(pesoRaw) : null,
-        temperatura: tempRaw !== "" ? Number(tempRaw) : null,
-        frecuenciaCardiaca: fcRaw !== "" ? Number(fcRaw) : null,
-        notasEvolucion,
-        atencionId: Number(atencionSeleccionadaId),
-        veterinarioId: Number(veterinarioId)
-    };
-
-    const boton = document.getElementById("btnGuardarEvolucion");
-    boton.disabled = true;
-
-    try {
-        await apiRequest("/evolucion", {
-            method: "POST",
-            body: JSON.stringify(payload)
-        });
-
-        bootstrap.Modal
-            .getOrCreateInstance(document.getElementById("modalNuevaEvolucion"))
-            .hide();
-
-        document.getElementById("formEvolucion").reset();
-        mostrarMensaje("Evolución clínica registrada correctamente.");
-        await seleccionarAtencion(atencionSeleccionadaId);
-    } catch (error) {
-        console.error("Error al guardar evolución:", error);
-        mostrarMensaje(error.message, "danger");
-    } finally {
-        boton.disabled = false;
-    }
-}
-
-async function guardarEstadoAtencion(evento) {
-    evento.preventDefault();
-
-    if (!atencionSeleccionadaId) return;
-
-    const estadoAtencionClinica = document.getElementById("estadoAtencionSelect").value;
-    const fechaFin = document.getElementById("fechaFinAtencionInput").value;
-
-    if (!estadoAtencionClinica || !fechaFin) {
-        mostrarMensaje("Completá el estado y la fecha de fin.", "warning");
-        return;
-    }
-
-    const boton = document.getElementById("btnGuardarEstadoAtencion");
-    boton.disabled = true;
-
-    try {
-        await apiRequest(
-            `/consultas-medicas/${encodeURIComponent(atencionSeleccionadaId)}/editar`,
-            {
-                method: "PATCH",
-                body: JSON.stringify({
-                    fechaFin,
-                    estadoAtencionClinica
-                })
-            }
-        );
-
-        bootstrap.Modal
-            .getOrCreateInstance(document.getElementById("modalEstadoAtencion"))
-            .hide();
-
-        mostrarMensaje(
-            estadoAtencionClinica === "FINALIZADA"
-                ? "Atención finalizada y dada de alta correctamente."
-                : "Atención actualizada correctamente."
-        );
-
-        const idActual = atencionSeleccionadaId;
-        if (mascotaSeleccionadaId) {
-            await cargarAtencionesPorMascota(mascotaSeleccionadaId);
-        } else {
-            await cargarAtencionesMesActual();
-        }
-        await seleccionarAtencion(idActual);
-    } catch (error) {
-        console.error("Error al actualizar estado de atención:", error);
-        mostrarMensaje(error.message, "danger");
-    } finally {
-        boton.disabled = false;
-    }
-}
-
-export function inicializarConsultasMedicas() {
+function conectarEventosVistaPrincipal() {
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
+    const ayudaMascotaFija = document.getElementById("ayudaMascotaFija");
 
     selectFiltro?.addEventListener("change", () => {
         cargarAtencionesPorMascota(selectFiltro.value);
@@ -1375,11 +1360,6 @@ export function inicializarConsultasMedicas() {
         ?.addEventListener("click", () => {
             if (selectFiltro) selectFiltro.value = "";
             cargarAtencionesPorMascota("");
-        });
-
-    document.getElementById("btnVerMesActual")
-        ?.addEventListener("click", () => {
-            cargarAtencionesMesActual();
         });
 
     selectModalMascota?.addEventListener("change", () => {
@@ -1394,8 +1374,13 @@ export function inicializarConsultasMedicas() {
             atencionEnCursoIgnorada = false;
 
             if (mascotaSeleccionadaId && selectModalMascota) {
-                selectModalMascota.value = mascotaSeleccionadaId;
+                selectModalMascota.value = String(mascotaSeleccionadaId);
+                selectModalMascota.disabled = true;
+                ayudaMascotaFija?.classList.remove("d-none");
                 verificarAtencionesEnCursoMascota(mascotaSeleccionadaId);
+            } else if (selectModalMascota) {
+                selectModalMascota.disabled = false;
+                ayudaMascotaFija?.classList.add("d-none");
             }
 
             bootstrap.Modal
@@ -1407,18 +1392,15 @@ export function inicializarConsultasMedicas() {
         ?.addEventListener("click", evento => {
             const boton = evento.target.closest('button[data-accion="ver-evoluciones"]');
             if (!boton) return;
-            seleccionarAtencion(boton.dataset.id);
+            abrirPantallaEvoluciones(boton.dataset.id);
         });
 
     document.getElementById("formAtencion")
         ?.addEventListener("submit", guardarAtencion);
+}
 
-    document.getElementById("formEvolucion")
-        ?.addEventListener("submit", guardarEvolucion);
-
-    document.getElementById("formEstadoAtencion")
-        ?.addEventListener("submit", guardarEstadoAtencion);
-
+export function inicializarConsultasMedicas() {
+    conectarEventosVistaPrincipal();
     cargarMascotasYVeterinarios();
 }
 
