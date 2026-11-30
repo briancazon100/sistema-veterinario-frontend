@@ -1273,16 +1273,22 @@ function sincronizarReglasTipoAtencion() {
     if (esConsultaSimple) {
         selectEstado.value = "FINALIZADA";
         selectEstado.disabled = true;
+
+        inputFechaFin.value = fechaActualLocal();
+        inputFechaFin.disabled = true;
         inputFechaFin.required = true;
-        if (!inputFechaFin.value) {
-            inputFechaFin.value = fechaActualLocal();
-        }
-        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin *";
+
+        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin (hoy)";
         ayudaConsulta?.classList.remove("d-none");
     } else {
-        selectEstado.disabled = false;
+        selectEstado.value = "EN_CURSO";
+        selectEstado.disabled = true;
+
+        inputFechaFin.value = "";
+        inputFechaFin.disabled = true;
         inputFechaFin.required = false;
-        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin";
+
+        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin (al dar el alta)";
         ayudaConsulta?.classList.add("d-none");
     }
 }
@@ -1721,19 +1727,12 @@ async function guardarAtencion(evento) {
     const veterinarioId = document.getElementById("atencionVeterinario").value;
     const tipoAtencion = document.getElementById("atencionTipo").value;
     const esConsultaSimple = tipoAtencion === "CONSULTA";
-    const estado = esConsultaSimple
-        ? "FINALIZADA"
-        : document.getElementById("atencionEstado").value;
+    const estado = esConsultaSimple ? "FINALIZADA" : "EN_CURSO";
     const motivo = document.getElementById("atencionMotivo").value.trim();
-    const fechaFin = document.getElementById("atencionFechaFin").value;
+    const fechaFin = esConsultaSimple ? fechaActualLocal() : null;
 
     if (!veterinarioId || !tipoAtencion || !estado || !motivo) {
         mostrarMensaje("Completá los campos obligatorios de la atención.", "warning");
-        return;
-    }
-
-    if (esConsultaSimple && !fechaFin) {
-        mostrarMensaje("Para una consulta simple, la fecha de fin es obligatoria.", "warning");
         return;
     }
 
@@ -1754,7 +1753,7 @@ async function guardarAtencion(evento) {
         observaciones: observaciones || null,
         mascotaId: Number(mascotaId),
         veterinarioId: Number(veterinarioId),
-        fechaFin: fechaFin || null,
+        fechaFin,
         detalleProcedimiento: detalleProcedimiento || null,
         tipoAtencion,
         estado
