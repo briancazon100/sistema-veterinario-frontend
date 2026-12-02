@@ -332,6 +332,71 @@ function renderizarTablaEstudiosModal() {
     }).join("");
 }
 
+async function abrirModalEstudiosDeAtencion(atencion) {
+    if (!atencion) return;
+    atencionActivaEstudios = atencion;
+    estudiosAtencionActuales = [];
+
+    const subtitulo = document.getElementById("subtituloModalEstudios");
+    if (subtitulo) {
+        subtitulo.textContent = `${obtenerNombreMascota(atencion)} · ${formatearTipoAtencion(atencion.tipoAtencion)} (${formatearFecha(atencion.fecha)})`;
+    }
+
+    const msgBox = document.getElementById("mensajeModalEstudios");
+    const formOrden = document.getElementById("formNuevaOrdenEstudioAtencion");
+    const estaFinalizada = atencion.estado === "FINALIZADA";
+
+    if (formOrden) {
+        formOrden.classList.toggle("d-none", estaFinalizada);
+        formOrden.reset();
+    }
+
+    if (msgBox) {
+        msgBox.innerHTML = estaFinalizada
+            ? `
+                <div class="alert alert-secondary py-2 small mb-3" role="alert">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Atención <strong>Finalizada</strong>: podés consultar los estudios asociados, pero no solicitar nuevas órdenes.
+                </div>
+            `
+            : "";
+    }
+
+    const tbody = document.getElementById("tablaEstudiosAtencion");
+    if (tbody) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center text-secondary py-3">
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    Cargando estudios...
+                </td>
+            </tr>
+        `;
+    }
+
+    bootstrap.Modal
+        .getOrCreateInstance(document.getElementById("modalEstudiosAtencion"))
+        .show();
+
+    try {
+        const datos = await apiRequest(
+            `/estudios/${encodeURIComponent(atencion.id)}/consultaMedica`
+        );
+        estudiosAtencionActuales = Array.isArray(datos) ? datos : [];
+        renderizarTablaEstudiosModal();
+    } catch (error) {
+        console.error("Error al cargar estudios de la atención:", error);
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="4" class="text-center text-danger py-3">
+                        ${escaparHTML(error.message)}
+                    </td>
+                </tr>
+            `;
+        }
+    }
+}
 
 function conectarEventosModalEstudios() {
     document.getElementById("formNuevaOrdenEstudioAtencion")
@@ -343,7 +408,7 @@ function conectarEventosModalEstudios() {
                 if (msgBox) {
                     msgBox.innerHTML = `
                         <div class="alert alert-warning py-2 small" role="alert">
-                            No se pueden crear órdenes de estudio para una atención finalizada.
+                            No se pueden crear nuevas órdenes de estudio en una atención finalizada.
                         </div>
                     `;
                 }
