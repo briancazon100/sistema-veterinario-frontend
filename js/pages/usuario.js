@@ -3,6 +3,46 @@ import { apiRequest, escaparHTML } from "../api.js";
 let usuarioActual = null;
 
 // ==========================================
+// HELPER REUTILIZABLE: OJITO FIJO / PERSISTENTE
+// ==========================================
+
+export function configurarToggleContrasena(inputId, botonId) {
+    const input = document.getElementById(inputId);
+    const boton = document.getElementById(botonId);
+    if (!input || !boton) return;
+
+    const icono = boton.querySelector("i");
+    let visible = false;
+
+    const aplicarEstado = () => {
+        input.type = visible ? "text" : "password";
+        if (icono) {
+            icono.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
+        }
+        boton.setAttribute("aria-pressed", String(visible));
+        boton.setAttribute(
+            "title",
+            visible ? "Ocultar contraseña" : "Mostrar contraseña"
+        );
+    };
+
+    boton.addEventListener("click", evento => {
+        evento.preventDefault();
+        evento.stopPropagation();
+        visible = !visible;
+        aplicarEstado();
+    });
+
+    // Si el formulario o modal se resetea, volvemos a ocultar la contraseña
+    input.form?.addEventListener("reset", () => {
+        visible = false;
+        aplicarEstado();
+    });
+
+    aplicarEstado();
+}
+
+// ==========================================
 // VISTA PRINCIPAL
 // ==========================================
 
@@ -118,33 +158,57 @@ export function mostrarUsuario() {
                                 <label for="contraseñaActualInput" class="form-label">
                                     Contraseña actual *
                                 </label>
-                                <input type="password"
-                                       class="form-control"
-                                       id="contraseñaActualInput"
-                                       autocomplete="current-password"
-                                       required>
+                                <div class="input-group">
+                                    <input type="password"
+                                           class="form-control"
+                                           id="contraseñaActualInput"
+                                           autocomplete="current-password"
+                                           required>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            id="btnToggleContraActual"
+                                            aria-label="Mostrar contraseña">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="mb-3">
                                 <label for="contraseñaNuevaInput" class="form-label">
                                     Nueva contraseña *
                                 </label>
-                                <input type="password"
-                                       class="form-control"
-                                       id="contraseñaNuevaInput"
-                                       autocomplete="new-password"
-                                       required>
+                                <div class="input-group">
+                                    <input type="password"
+                                           class="form-control"
+                                           id="contraseñaNuevaInput"
+                                           autocomplete="new-password"
+                                           required>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            id="btnToggleContraNueva"
+                                            aria-label="Mostrar contraseña">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="mb-1">
                                 <label for="confirmarContraseñaInput" class="form-label">
                                     Confirmar nueva contraseña *
                                 </label>
-                                <input type="password"
-                                       class="form-control"
-                                       id="confirmarContraseñaInput"
-                                       autocomplete="new-password"
-                                       required>
+                                <div class="input-group">
+                                    <input type="password"
+                                           class="form-control"
+                                           id="confirmarContraseñaInput"
+                                           autocomplete="new-password"
+                                           required>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            id="btnToggleContraConfirmar"
+                                            aria-label="Mostrar contraseña">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
@@ -186,6 +250,10 @@ export async function inicializarUsuario(volver) {
                 .getOrCreateInstance(document.getElementById("modalCambiarContrasena"))
                 .show();
         });
+
+    configurarToggleContrasena("contraseñaActualInput", "btnToggleContraActual");
+    configurarToggleContrasena("contraseñaNuevaInput", "btnToggleContraNueva");
+    configurarToggleContrasena("confirmarContraseñaInput", "btnToggleContraConfirmar");
 
     document.getElementById("formCambiarContrasena")
         ?.addEventListener("submit", cambiarContraseña);
@@ -442,7 +510,7 @@ async function cambiarContraseña(evento) {
 
     try {
         await apiRequest(
-            `/auth/${encodeURIComponent(usuarioActual.id)}/cambiar-contraseña`,
+            `/auth/${encodeURIComponent(usuarioActual.id)}/cambiar-contra`,
             {
                 method: "PATCH",
                 body: JSON.stringify({
