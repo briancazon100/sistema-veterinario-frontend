@@ -304,4 +304,165 @@ async function cargarPerfil() {
         console.error("Error al cargar el perfil:", error);
 
         contenedor.innerHTML = `
-            <div class
+            <div class="alert alert-danger mb-0">
+                ${escaparHTML(error.message || "No se pudo cargar tu perfil.")}
+            </div>
+        `;
+    }
+}
+
+
+// ==========================================
+// LISTAR USUARIOS ACTIVOS (SOLO ADMIN)
+// ==========================================
+
+async function cargarUsuariosActivos() {
+    const tabla = document.getElementById("tablaUsuarios");
+
+    if (!tabla || !usuarioActual || !esAdministrador(usuarioActual.rol)) {
+        return;
+    }
+
+    tabla.innerHTML = `
+        <tr>
+            <td colspan="3" class="text-center py-4 text-secondary">
+                <span class="spinner-border spinner-border-sm me-2"></span>
+                Cargando usuarios...
+            </td>
+        </tr>
+    `;
+
+    try {
+        const usuarios = await apiRequest("/auth/listarActivos");
+
+        if (!Array.isArray(usuarios)) {
+            throw new Error("La API no devolvió una lista válida de usuarios.");
+        }
+
+        if (usuarios.length === 0) {
+            tabla.innerHTML = `
+                <tr>
+                    <td colspan="3" class="text-center text-secondary py-4">
+                        No hay usuarios activos.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        tabla.innerHTML = usuarios.map(usuario => {
+            const esCuentaActual =
+                usuarioActual?.id != null &&
+                Number(usuario.id) === Number(usuarioActual.id);
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${escaparHTML(usuario.username)}</strong>
+                        ${
+                            esCuentaActual
+                                ? `<span class="badge text-bg-info ms-1">Tu cuenta</span>`
+                                : ""
+                        }
+                    </td>
+
+                    <td>
+                        ${escaparHTML(formatearRol(usuario.rol))}
+                    </td>
+
+                    <td>
+                        <span class="badge text-bg-success">
+                            Activo
+                        </span>
+                    </td>
+                </tr>
+            `;
+        }).join("");
+    } catch (error) {
+        console.error("Error al listar usuarios:", error);
+
+        tabla.innerHTML = `
+            <tr>
+                <td colspan="3" class="text-center text-danger py-4">
+                    ${escaparHTML(error.message || "No se pudieron cargar los usuarios.")}
+                </td>
+            </tr>
+        `;
+    }
+}
+
+
+// ==========================================
+// CAMBIAR CONTRASEÑA
+// ==========================================
+
+async function cambiarContraseña(evento) {
+    evento.preventDefault();
+
+    if (!usuarioActual?.id) {
+        mostrarMensajePerfil(
+            "No se pudo identificar tu usuario para cambiar la contraseña.",
+            "warning"
+        );
+        return;
+    }
+
+    const contraseñaActual = document.getElementById("contraseñaActualInput").value;
+    const contraseñaNueva = document.getElementById("contraseñaNuevaInput").value;
+    const confirmarContraseña = document.getElementById("confirmarContraseñaInput").value;
+
+    if (!contraseñaActual.trim() || !contraseñaNueva.trim()) {
+        mostrarMensajePerfil(
+            "Completá la contraseña actual y la nueva contraseña.",
+            "warning"
+        );
+        return;
+    }
+
+    if (contraseñaNueva !== confirmarContraseña) {
+        mostrarMensajePerfil(
+            "La nueva contraseña y su confirmación no coinciden.",
+            "warning"
+        );
+        return;
+    }
+
+    if (contraseñaActual === contraseñaNueva) {
+        mostrarMensajePerfil(
+            "La nueva contraseña debe ser distinta a la contraseña actual.",
+            "warning"
+        );
+        return;
+    }
+
+    const boton = document.getElementById("btnGuardarContraseña");
+    boton.disabled = true;
+
+    try {
+        await apiRequest(
+            `/auth/${encodeURIComponent(usuarioActual.id)}/cambiar-contraseña`,
+            {
+                method: "PATCH",
+                body: JSON.stringify({
+                    contraseñaActual,
+                    contraseñaNueva
+                })
+            }
+        );
+
+        bootstrap.Modal
+            .getOrCreateInstance(document.getElementById("modalCambiarContrasena"))
+            .hide();
+
+        document.getElementById("formCambiarContrasena").reset();
+        mostrarMensajePerfil("Contraseña actualizada correctamente.", "success");
+    } catch (error) {
+        console.error("Error al cambiar contraseña:", error);
+        mostrarMensajePerfil(
+            error.message || "No se pudo actualizar la contraseña.",
+            "danger"
+        );
+    } finally {
+        boton.disabled = false;
+    }
+}
