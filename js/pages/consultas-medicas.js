@@ -332,62 +332,23 @@ function renderizarTablaEstudiosModal() {
     }).join("");
 }
 
-async function abrirModalEstudiosDeAtencion(atencion) {
-    if (!atencion) return;
-    atencionActivaEstudios = atencion;
-    estudiosAtencionActuales = [];
-
-    const subtitulo = document.getElementById("subtituloModalEstudios");
-    if (subtitulo) {
-        subtitulo.textContent = `${obtenerNombreMascota(atencion)} · ${formatearTipoAtencion(atencion.tipoAtencion)} (${formatearFecha(atencion.fecha)})`;
-    }
-
-    const msgBox = document.getElementById("mensajeModalEstudios");
-    if (msgBox) msgBox.innerHTML = "";
-
-    document.getElementById("formNuevaOrdenEstudioAtencion")?.reset();
-
-    const tbody = document.getElementById("tablaEstudiosAtencion");
-    if (tbody) {
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="4" class="text-center text-secondary py-3">
-                    <span class="spinner-border spinner-border-sm me-2"></span>
-                    Cargando estudios...
-                </td>
-            </tr>
-        `;
-    }
-
-    bootstrap.Modal
-        .getOrCreateInstance(document.getElementById("modalEstudiosAtencion"))
-        .show();
-
-    try {
-        const datos = await apiRequest(
-            `/estudios/${encodeURIComponent(atencion.id)}/consultaMedica`
-        );
-        estudiosAtencionActuales = Array.isArray(datos) ? datos : [];
-        renderizarTablaEstudiosModal();
-    } catch (error) {
-        console.error("Error al cargar estudios de la atención:", error);
-        if (tbody) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="4" class="text-center text-danger py-3">
-                        ${escaparHTML(error.message)}
-                    </td>
-                </tr>
-            `;
-        }
-    }
-}
 
 function conectarEventosModalEstudios() {
     document.getElementById("formNuevaOrdenEstudioAtencion")
         ?.addEventListener("submit", async evento => {
             evento.preventDefault();
-            if (!atencionActivaEstudios) return;
+
+            if (!atencionActivaEstudios || atencionActivaEstudios.estado === "FINALIZADA") {
+                const msgBox = document.getElementById("mensajeModalEstudios");
+                if (msgBox) {
+                    msgBox.innerHTML = `
+                        <div class="alert alert-warning py-2 small" role="alert">
+                            No se pueden crear órdenes de estudio para una atención finalizada.
+                        </div>
+                    `;
+                }
+                return;
+            }
 
             const tipoEstudio = document.getElementById("nuevoEstudioTipo").value.trim();
             const descripcion = document.getElementById("nuevoEstudioDescripcion").value.trim();
