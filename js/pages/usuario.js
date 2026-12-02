@@ -201,7 +201,7 @@ export async function inicializarUsuario(volver) {
 function obtenerNombreRol(rol) {
     const nombre = typeof rol === "string"
         ? rol
-        : rol?.nombre;
+        : rol?.nombre ?? rol?.rol;
 
     return nombre || "Sin rol";
 }
@@ -333,11 +333,13 @@ async function cargarUsuariosActivos() {
     `;
 
     try {
-        const usuarios = await apiRequest("/auth/listarActivos");
+        const respuesta = await apiRequest("/auth/listarActivos");
 
-        if (!Array.isArray(usuarios)) {
+        if (!Array.isArray(respuesta)) {
             throw new Error("La API no devolvió una lista válida de usuarios.");
         }
+
+        const usuarios = respuesta.filter(u => u?.estado !== false);
 
         if (usuarios.length === 0) {
             tabla.innerHTML = `
@@ -399,7 +401,7 @@ async function cargarUsuariosActivos() {
 async function cambiarContraseña(evento) {
     evento.preventDefault();
 
-    if (!usuarioActual?.id) {
+    if (usuarioActual?.id == null) {
         mostrarMensajePerfil(
             "No se pudo identificar tu usuario para cambiar la contraseña.",
             "warning"
