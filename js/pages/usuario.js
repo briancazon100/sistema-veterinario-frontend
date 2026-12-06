@@ -19,11 +19,10 @@ export function configurarToggleContrasena(inputId, botonId) {
         if (icono) {
             icono.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
         }
+        const etiqueta = visible ? "Ocultar contraseña" : "Mostrar contraseña";
         boton.setAttribute("aria-pressed", String(visible));
-        boton.setAttribute(
-            "title",
-            visible ? "Ocultar contraseña" : "Mostrar contraseña"
-        );
+        boton.setAttribute("title", etiqueta);
+        boton.setAttribute("aria-label", etiqueta);
     };
 
     boton.addEventListener("click", evento => {
@@ -48,6 +47,30 @@ export function configurarToggleContrasena(inputId, botonId) {
 
 export function mostrarUsuario() {
     return `
+        <style>
+            #modalCambiarContrasena input[type="password"]::-ms-reveal,
+            #modalCambiarContrasena input[type="password"]::-ms-clear,
+            #modalCambiarContrasena input[type="password"]::-webkit-credentials-auto-fill-button,
+            #modalCambiarContrasena input[type="password"]::-webkit-textfield-decoration-container {
+                display: none !important;
+            }
+
+            #modalCambiarContrasena .btn-toggle-pass {
+                background-color: #ffffff;
+                color: #495057;
+                border-color: #ced4da;
+                transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+            }
+
+            #modalCambiarContrasena .btn-toggle-pass:hover,
+            #modalCambiarContrasena .btn-toggle-pass:focus-visible {
+                background-color: #e9ecef;
+                color: #212529;
+                border-color: #adb5bd;
+                box-shadow: none;
+            }
+        </style>
+
         <div class="page-heading">
             <div>
                 <h1>Mi cuenta</h1>
@@ -165,9 +188,10 @@ export function mostrarUsuario() {
                                            autocomplete="current-password"
                                            required>
                                     <button type="button"
-                                            class="btn btn-outline-secondary"
+                                            class="btn btn-outline-secondary btn-toggle-pass"
                                             id="btnToggleContraActual"
-                                            aria-label="Mostrar contraseña">
+                                            aria-label="Mostrar contraseña"
+                                            title="Mostrar contraseña">
                                         <i class="bi bi-eye"></i>
                                     </button>
                                 </div>
@@ -184,9 +208,10 @@ export function mostrarUsuario() {
                                            autocomplete="new-password"
                                            required>
                                     <button type="button"
-                                            class="btn btn-outline-secondary"
+                                            class="btn btn-outline-secondary btn-toggle-pass"
                                             id="btnToggleContraNueva"
-                                            aria-label="Mostrar contraseña">
+                                            aria-label="Mostrar contraseña"
+                                            title="Mostrar contraseña">
                                         <i class="bi bi-eye"></i>
                                     </button>
                                 </div>
@@ -203,9 +228,10 @@ export function mostrarUsuario() {
                                            autocomplete="new-password"
                                            required>
                                     <button type="button"
-                                            class="btn btn-outline-secondary"
+                                            class="btn btn-outline-secondary btn-toggle-pass"
                                             id="btnToggleContraConfirmar"
-                                            aria-label="Mostrar contraseña">
+                                            aria-label="Mostrar contraseña"
+                                            title="Mostrar contraseña">
                                         <i class="bi bi-eye"></i>
                                     </button>
                                 </div>

@@ -771,3 +771,27 @@ body {
 body.sidebar-mobile-open {
     overflow: hidden;
 }
+
+/* Oculta íconos nativos o duplicados dentro del input de contraseña */
+#password::-ms-reveal,
+#password::-ms-clear,
+#password::-webkit-credentials-auto-fill-button,
+#password::-webkit-textfield-decoration-container {
+  display: none !important;
+}
+
+/* Botón ojito fijo con efecto gris al pasar el mouse */
+#btnTogglePasswordLogin.btn-toggle-pass {
+  background-color: #ffffff;
+  color: #495057;
+  border-color: #ced4da;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+#btnTogglePasswordLogin.btn-toggle-pass:hover,
+#btnTogglePasswordLogin.btn-toggle-pass:focus-visible {
+  background-color: #e9ecef;
+  color: #212529;
+  border-color: #adb5bd;
+  box-shadow: none;
+}
