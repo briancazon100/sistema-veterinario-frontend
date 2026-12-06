@@ -14,6 +14,120 @@ let evolucionesActivas = [];
 let atencionActivaEstudios = null;
 let estudiosAtencionActuales = [];
 
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1095",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
+
+function mostrarMensaje(mensaje, tipo = "success", duracionMs = 3500) {
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
+
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
+
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
+        </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
+    `;
+
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
+    });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
+}
+
 function formatearFecha(fecha) {
     if (!fecha) return "—";
     const partes = String(fecha).split("-");
@@ -404,14 +518,7 @@ function conectarEventosModalEstudios() {
             evento.preventDefault();
 
             if (!atencionActivaEstudios || atencionActivaEstudios.estado === "FINALIZADA") {
-                const msgBox = document.getElementById("mensajeModalEstudios");
-                if (msgBox) {
-                    msgBox.innerHTML = `
-                        <div class="alert alert-warning py-2 small" role="alert">
-                            No se pueden crear nuevas órdenes de estudio en una atención finalizada.
-                        </div>
-                    `;
-                }
+                mostrarMensaje("No se pueden crear nuevas órdenes de estudio en una atención finalizada.", "warning");
                 return;
             }
 
@@ -434,16 +541,7 @@ function conectarEventosModalEstudios() {
                 });
 
                 document.getElementById("formNuevaOrdenEstudioAtencion").reset();
-
-                const msgBox = document.getElementById("mensajeModalEstudios");
-                if (msgBox) {
-                    msgBox.innerHTML = `
-                        <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
-                            Orden de estudio solicitada correctamente.
-                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
-                        </div>
-                    `;
-                }
+                mostrarMensaje("Orden de estudio solicitada correctamente.", "success");
 
                 const datos = await apiRequest(
                     `/estudios/${encodeURIComponent(atencionActivaEstudios.id)}/consultaMedica`
@@ -452,15 +550,7 @@ function conectarEventosModalEstudios() {
                 renderizarTablaEstudiosModal();
             } catch (error) {
                 console.error("Error al crear orden de estudio:", error);
-                const msgBox = document.getElementById("mensajeModalEstudios");
-                if (msgBox) {
-                    msgBox.innerHTML = `
-                        <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
-                            ${escaparHTML(error.message)}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
-                        </div>
-                    `;
-                }
+                mostrarMensaje(error.message || "No se pudo solicitar el estudio.", "danger");
             } finally {
                 btn.disabled = false;
             }
@@ -494,8 +584,6 @@ function renderizarVistaPrincipalAtenciones() {
                 </div>
             </div>
         </div>
-
-        <div id="mensajeAtenciones"></div>
 
         <div class="content-card mb-4">
             <div class="content-card-body">
@@ -594,8 +682,6 @@ function renderizarVistaPrincipalAtenciones() {
                                         <option value="">Seleccioná un veterinario</option>
                                     </select>
                                 </div>
-
-                                <div class="col-12" id="avisoAtencionEnCurso"></div>
                             </div>
 
                             <div class="row g-3 mt-1">
@@ -690,7 +776,7 @@ function renderizarVistaPrincipalAtenciones() {
                                 <textarea id="atencionDetalleProcedimiento"
                                           class="form-control"
                                           rows="2"
-                                          placeholder="Cirugía realizada, protocolo de internación o plan diario..."></textarea>
+                                          placeholder="Describa el procedimiento realizado (cirugía, sutura, curación, extracción, etc.)"></textarea>
                             </div>
 
                             <div class="row g-3 mt-1">
@@ -700,7 +786,8 @@ function renderizarVistaPrincipalAtenciones() {
                                     </label>
                                     <textarea id="atencionObservaciones"
                                               class="form-control"
-                                              rows="2"></textarea>
+                                              rows="2"
+                                              placeholder="Indique medicación, cuidados, restricciones o recomendaciones para la recuperación y seguimiento del paciente."></textarea>
                                 </div>
 
                                 <div class="col-md-4">
@@ -743,6 +830,55 @@ function renderizarVistaPrincipalAtenciones() {
                             </button>
                         </div>
                     </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL BLOQUEANTE: ATENCIÓN EN CURSO DETECTADA -->
+        <div class="modal fade"
+             id="modalAvisoAtencionEnCurso"
+             data-bs-backdrop="static"
+             data-bs-keyboard="false"
+             tabindex="-1"
+             aria-hidden="true"
+             style="z-index: 1080;">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-warning shadow-lg">
+                    <div class="modal-header bg-warning-subtle border-warning">
+                        <h5 class="modal-title text-warning-emphasis d-flex align-items-center gap-2 mb-0">
+                            <i class="bi bi-exclamation-triangle-fill"></i>
+                            Atención en curso detectada
+                        </h5>
+                    </div>
+
+                    <div class="modal-body">
+                        <p class="mb-3" id="textoModalAtencionEnCurso"></p>
+                        <div class="alert alert-light border small text-secondary mb-0">
+                            Elegí cómo querés continuar antes de cargar los datos.
+                        </div>
+                    </div>
+
+                    <div class="modal-footer flex-column align-items-stretch gap-2">
+                        <button type="button"
+                                class="btn btn-primary"
+                                id="btnModalCargarEvolucionExistente">
+                            <i class="bi bi-journal-plus me-1"></i>
+                            Cargar evolución de hoy sobre este caso
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-outline-dark"
+                                id="btnModalAbrirNuevaAtencionIgual">
+                            <i class="bi bi-plus-circle me-1"></i>
+                            Abrir atención nueva por otro motivo
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-link btn-sm text-secondary text-decoration-none mt-1"
+                                id="btnModalCancelarNuevaAtencion">
+                            Cancelar y volver al historial
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -824,8 +960,6 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                 }
             </div>
         </div>
-
-        <div id="mensajeEvolucionesPantalla"></div>
 
         <div class="content-card mb-4">
             <div class="content-card-header">
@@ -1092,15 +1226,10 @@ async function abrirPantallaEvoluciones(atencionId) {
         evolucionesActivas = [];
         appContent.innerHTML = renderizarPantallaEvoluciones(atencionActivaEvoluciones, []);
         conectarEventosPantallaEvoluciones();
-        const msgBox = document.getElementById("mensajeEvolucionesPantalla");
-        if (msgBox) {
-            msgBox.innerHTML = `
-                <div class="alert alert-warning alert-dismissible fade show" role="alert">
-                    No se pudieron cargar las evoluciones: ${escaparHTML(error.message)}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
-                </div>
-            `;
-        }
+        mostrarMensaje(
+            `No se pudieron cargar las evoluciones: ${error.message}`,
+            "warning"
+        );
     }
 }
 
@@ -1187,10 +1316,11 @@ function conectarEventosPantallaEvoluciones() {
                     .getOrCreateInstance(document.getElementById("modalNuevaEvolucion"))
                     .hide();
 
+                mostrarMensaje("Evolución registrada correctamente.", "success");
                 await abrirPantallaEvoluciones(atencionActivaEvoluciones.id);
             } catch (error) {
                 console.error("Error al guardar evolución:", error);
-                alert(error.message);
+                mostrarMensaje(error.message || "No se pudo guardar la evolución.", "danger");
             } finally {
                 btn.disabled = false;
             }
@@ -1230,6 +1360,8 @@ function conectarEventosPantallaEvoluciones() {
                     estado: "FINALIZADA"
                 };
 
+                mostrarMensaje("Atención clínica finalizada correctamente.", "success");
+
                 const appContent = document.getElementById("app-content");
                 if (appContent) {
                     appContent.innerHTML = renderizarPantallaEvoluciones(
@@ -1240,7 +1372,7 @@ function conectarEventosPantallaEvoluciones() {
                 }
             } catch (error) {
                 console.error("Error al finalizar atención:", error);
-                alert(error.message);
+                mostrarMensaje(error.message || "No se pudo finalizar la atención.", "danger");
             } finally {
                 btn.disabled = false;
             }
@@ -1256,21 +1388,6 @@ export function mostrarConsultasMedicas() {
 }
 
 export const mostrarAtencionesClinicas = mostrarConsultasMedicas;
-
-function mostrarMensaje(mensaje, tipo = "success") {
-    const contenedor = document.getElementById("mensajeAtenciones");
-    if (!contenedor) return;
-
-    contenedor.innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show" role="alert">
-            ${escaparHTML(mensaje)}
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar"></button>
-        </div>
-    `;
-}
 
 function actualizarEstadoBotonNuevaAtencion() {
     const btnNueva = document.getElementById("btnNuevaAtencion");
@@ -1458,15 +1575,8 @@ function renderizarAlertasClinicasMascota(mascota) {
 }
 
 async function verificarAtencionesEnCursoMascota(mascotaId) {
-    const contenedor = document.getElementById("avisoAtencionEnCurso");
     atencionEnCursoIgnorada = false;
-
-    if (!contenedor) return;
-
-    if (!mascotaId) {
-        contenedor.innerHTML = "";
-        return;
-    }
+    if (!mascotaId) return;
 
     try {
         const atencionesMascota = await apiRequest(
@@ -1476,10 +1586,7 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
         const lista = Array.isArray(atencionesMascota) ? atencionesMascota : [];
         const enCurso = lista.find(item => item.estado === "EN_CURSO");
 
-        if (!enCurso) {
-            contenedor.innerHTML = "";
-            return;
-        }
+        if (!enCurso) return;
 
         const nombreMascota = obtenerNombreMascota(enCurso) ||
             mascotasDisponibles.find(m => String(m.id) === String(mascotaId))?.nombre ||
@@ -1489,55 +1596,59 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
         const cuandoTexto = formatearFechaRelativaCorta(enCurso.fecha);
         const motivoTexto = enCurso.motivo || "sin motivo especificado";
 
-        contenedor.innerHTML = `
-            <div class="alert alert-warning border-warning mb-0" role="alert">
-                <div class="fw-semibold mb-1">
-                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                    Atención en curso detectada
-                </div>
-                <p class="small mb-3">
-                    <strong>${escaparHTML(nombreMascota)}</strong> tiene un ${escaparHTML(tipoTexto)} en curso desde ${escaparHTML(cuandoTexto)} (<strong>${escaparHTML(motivoTexto)}</strong>). ¿Querés cargar la evolución de hoy sobre este mismo caso o abrir una atención nueva por otro motivo?
-                </p>
-                <div class="d-flex flex-wrap gap-2">
-                    <button type="button"
-                            class="btn btn-sm btn-primary"
-                            id="btnCargarEvolucionCasoExistente"
-                            data-atencion-id="${escaparHTML(enCurso.id)}"
-                            data-mascota-id="${escaparHTML(mascotaId)}">
-                        <i class="bi bi-journal-plus me-1"></i>
-                        Cargar evolución de hoy
-                    </button>
-                    <button type="button"
-                            class="btn btn-sm btn-outline-dark"
-                            id="btnAbrirAtencionNuevaDeTodasFormas">
-                        Abrir atención nueva por otro motivo
-                    </button>
-                </div>
-            </div>
+        const textoModal = document.getElementById("textoModalAtencionEnCurso");
+        const modalAvisoEl = document.getElementById("modalAvisoAtencionEnCurso");
+        const btnEvolucion = document.getElementById("btnModalCargarEvolucionExistente");
+        const btnNuevaIgual = document.getElementById("btnModalAbrirNuevaAtencionIgual");
+        const btnCancelar = document.getElementById("btnModalCancelarNuevaAtencion");
+
+        if (!textoModal || !modalAvisoEl) return;
+
+        textoModal.innerHTML = `
+            <strong>${escaparHTML(nombreMascota)}</strong> ya tiene un <strong>${escaparHTML(tipoTexto)}</strong> en curso desde ${escaparHTML(cuandoTexto)} (<strong>${escaparHTML(motivoTexto)}</strong>).<br><br>
+            ¿Querés cargar la evolución de hoy sobre este mismo caso o abrir una atención nueva por otro motivo?
         `;
 
-        document.getElementById("btnCargarEvolucionCasoExistente")
-            ?.addEventListener("click", async evento => {
-                const btn = evento.currentTarget;
-                const atencionId = btn.dataset.atencionId;
-                const idMasc = btn.dataset.mascotaId;
+        const modalAviso = bootstrap.Modal.getOrCreateInstance(modalAvisoEl, {
+            backdrop: "static",
+            keyboard: false
+        });
 
-                bootstrap.Modal
-                    .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
-                    .hide();
+        btnEvolucion.onclick = async () => {
+            modalAviso.hide();
 
-                const filtroSelect = document.getElementById("filtroMascotaAtencion");
-                if (filtroSelect) filtroSelect.value = String(idMasc);
+            bootstrap.Modal
+                .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
+                .hide();
 
-                await cargarAtencionesPorMascota(idMasc);
-                await abrirPantallaEvoluciones(atencionId);
-            });
+            const filtroSelect = document.getElementById("filtroMascotaAtencion");
+            if (filtroSelect) filtroSelect.value = String(mascotaId);
 
-        document.getElementById("btnAbrirAtencionNuevaDeTodasFormas")
-            ?.addEventListener("click", () => {
-                atencionEnCursoIgnorada = true;
-                contenedor.innerHTML = "";
-            });
+            await cargarAtencionesPorMascota(mascotaId);
+            await abrirPantallaEvoluciones(enCurso.id);
+        };
+
+        btnNuevaIgual.onclick = () => {
+            atencionEnCursoIgnorada = true;
+            modalAviso.hide();
+        };
+
+        btnCancelar.onclick = () => {
+            modalAviso.hide();
+            bootstrap.Modal
+                .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
+                .hide();
+        };
+
+        modalAviso.show();
+
+        // Aseguramos que el backdrop de este modal también quede por encima del modal de Nueva Atención
+        requestAnimationFrame(() => {
+            const backdrops = document.querySelectorAll(".modal-backdrop");
+            if (backdrops.length > 1) {
+                backdrops[backdrops.length - 1].style.zIndex = "1075";
+            }
+        });
     } catch (error) {
         console.error("No se pudo verificar atenciones en curso:", error);
     }
@@ -1738,17 +1849,6 @@ async function guardarAtencion(evento) {
         return;
     }
 
-    const hayAvisoActivo = Boolean(
-        document.getElementById("btnCargarEvolucionCasoExistente")
-    );
-    if (hayAvisoActivo && !atencionEnCursoIgnorada) {
-        mostrarMensaje(
-            "Esta mascota tiene una atención en curso: elegí si vas a cargar una evolución o abrir una atención nueva por otro motivo.",
-            "warning"
-        );
-        return;
-    }
-
     const mascotaId = mascotaSeleccionadaId;
     const veterinarioId = document.getElementById("atencionVeterinario").value;
     const tipoAtencion = document.getElementById("atencionTipo").value;
@@ -1815,7 +1915,6 @@ async function guardarAtencion(evento) {
 
         document.getElementById("formAtencion").reset();
         document.getElementById("listaOrdenesEstudiosIniciales").innerHTML = "";
-        document.getElementById("avisoAtencionEnCurso").innerHTML = "";
         atencionEnCursoIgnorada = false;
 
         mostrarMensaje(
@@ -1825,10 +1924,6 @@ async function guardarAtencion(evento) {
         );
 
         await cargarAtencionesPorMascota(mascotaId);
-
-        if (creada?.id && puedeVerEvoluciones(creada)) {
-            await abrirPantallaEvoluciones(creada.id);
-        }
     } catch (error) {
         console.error("Error al guardar atención:", error);
         mostrarMensaje(error.message, "danger");
@@ -1875,7 +1970,6 @@ function conectarEventosVistaPrincipal() {
             document.getElementById("atencionFechaFin").value = fechaActualLocal();
             sincronizarReglasTipoAtencion();
 
-            document.getElementById("avisoAtencionEnCurso").innerHTML = "";
             document.getElementById("listaOrdenesEstudiosIniciales").innerHTML = "";
             atencionEnCursoIgnorada = false;
 
@@ -1884,11 +1978,11 @@ function conectarEventosVistaPrincipal() {
                 selectModalMascota.disabled = true;
             }
 
-            verificarAtencionesEnCursoMascota(mascotaSeleccionadaId);
-
             bootstrap.Modal
                 .getOrCreateInstance(document.getElementById("modalNuevaAtencion"))
                 .show();
+
+            verificarAtencionesEnCursoMascota(mascotaSeleccionadaId);
         });
 
     document.getElementById("tablaAtenciones")

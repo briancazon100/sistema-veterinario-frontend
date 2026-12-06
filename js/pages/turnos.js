@@ -1,5 +1,61 @@
 import { apiRequest, escaparHTML } from "../api.js";
 
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1090",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
+
 // ==========================================
 // VISTA PRINCIPAL
 // ==========================================
@@ -12,8 +68,6 @@ export function mostrarTurnos() {
                 Registrá nuevos turnos y consultá los próximos turnos pendientes.
             </p>
         </div>
-
-        <div id="mensajeTurnos"></div>
 
         <!-- FORMULARIO PARA REGISTRAR TURNOS -->
         <div class="content-card mb-4">
@@ -112,17 +166,17 @@ export function mostrarTurnos() {
                 <div class="table-responsive">
                     <table class="table table-hover align-middle">
                         <thead>
-    <tr>
-        <th>Fecha</th>
-        <th>Hora</th>
-        <th>Mascota</th>
-        <th>Dueño</th>
-        <th>Motivo</th>
-        <th>Veterinario</th>
-        <th>Estado</th>
-        <th>Acciones</th>
-    </tr>
-</thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Hora</th>
+                                <th>Mascota</th>
+                                <th>Dueño</th>
+                                <th>Motivo</th>
+                                <th>Veterinario</th>
+                                <th>Estado</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
 
                         <tbody id="tablaTurnos">
                             <tr>
@@ -134,14 +188,9 @@ export function mostrarTurnos() {
                     </table>
                 </div>
             </div>
-
-
-
-
         </div>
 
-
-                <!-- HISTORIAL DE TURNOS -->
+        <!-- HISTORIAL DE TURNOS -->
         <div class="content-card mt-4">
 
             <div class="content-card-header d-flex justify-content-between align-items-center">
@@ -229,95 +278,94 @@ export function mostrarTurnos() {
             </div>
         </div>
 
-
         <!-- VENTANA PARA CAMBIAR ESTADO -->
-<div class="turno-modal-overlay" id="modalEstadoTurno" aria-hidden="true">
+        <div class="turno-modal-overlay" id="modalEstadoTurno" aria-hidden="true">
 
-    <div class="turno-modal-dialog" role="dialog" aria-modal="true"
-         aria-labelledby="tituloModalEstado">
+            <div class="turno-modal-dialog" role="dialog" aria-modal="true"
+                 aria-labelledby="tituloModalEstado">
 
-        <div class="turno-modal-header">
-            <div>
-                <h5 id="tituloModalEstado" class="mb-1">
-                    Cambiar estado del turno
-                </h5>
-                <p class="text-secondary mb-0 small">
-                    Seleccioná el nuevo estado.
-                </p>
+                <div class="turno-modal-header">
+                    <div>
+                        <h5 id="tituloModalEstado" class="mb-1">
+                            Cambiar estado del turno
+                        </h5>
+                        <p class="text-secondary mb-0 small">
+                            Seleccioná el nuevo estado.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-close btn-cerrar-modal-estado"
+                        aria-label="Cerrar">
+                    </button>
+                </div>
+
+                <div class="turno-modal-body">
+
+                    <button
+                        type="button"
+                        class="turno-estado-opcion btn-estado-modal"
+                        data-estado="ATENDIDO">
+
+                        <span class="turno-estado-icono atendido">
+                            <i class="bi bi-check-circle"></i>
+                        </span>
+
+                        <span>
+                            <strong>Marcar como atendido</strong>
+                            <small>La consulta ya fue realizada.</small>
+                        </span>
+
+                        <i class="bi bi-chevron-right ms-auto"></i>
+                    </button>
+
+                    <button
+                        type="button"
+                        class="turno-estado-opcion btn-estado-modal"
+                        data-estado="CANCELADO">
+
+                        <span class="turno-estado-icono cancelado">
+                            <i class="bi bi-x-circle"></i>
+                        </span>
+
+                        <span>
+                            <strong>Cancelar turno</strong>
+                            <small>El turno fue suspendido.</small>
+                        </span>
+
+                        <i class="bi bi-chevron-right ms-auto"></i>
+                    </button>
+
+                    <button
+                        type="button"
+                        class="turno-estado-opcion btn-estado-modal"
+                        data-estado="NO_ASISTIO">
+
+                        <span class="turno-estado-icono no-asistio">
+                            <i class="bi bi-person-x"></i>
+                        </span>
+
+                        <span>
+                            <strong>Marcar como no asistió</strong>
+                            <small>El cliente y la mascota no se presentaron.</small>
+                        </span>
+
+                        <i class="bi bi-chevron-right ms-auto"></i>
+                    </button>
+
+                </div>
+
+                <div class="turno-modal-footer">
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary btn-cerrar-modal-estado">
+                        Cerrar
+                    </button>
+                </div>
+
             </div>
-
-            <button
-                type="button"
-                class="btn-close btn-cerrar-modal-estado"
-                aria-label="Cerrar">
-            </button>
         </div>
-
-        <div class="turno-modal-body">
-
-            <button
-                type="button"
-                class="turno-estado-opcion btn-estado-modal"
-                data-estado="ATENDIDO">
-
-                <span class="turno-estado-icono atendido">
-                    <i class="bi bi-check-circle"></i>
-                </span>
-
-                <span>
-                    <strong>Marcar como atendido</strong>
-                    <small>La consulta ya fue realizada.</small>
-                </span>
-
-                <i class="bi bi-chevron-right ms-auto"></i>
-            </button>
-
-            <button
-                type="button"
-                class="turno-estado-opcion btn-estado-modal"
-                data-estado="CANCELADO">
-
-                <span class="turno-estado-icono cancelado">
-                    <i class="bi bi-x-circle"></i>
-                </span>
-
-                <span>
-                    <strong>Cancelar turno</strong>
-                    <small>El turno fue suspendido.</small>
-                </span>
-
-                <i class="bi bi-chevron-right ms-auto"></i>
-            </button>
-
-            <button
-                type="button"
-                class="turno-estado-opcion btn-estado-modal"
-                data-estado="NO_ASISTIO">
-
-                <span class="turno-estado-icono no-asistio">
-                    <i class="bi bi-person-x"></i>
-                </span>
-
-                <span>
-                    <strong>Marcar como no asistió</strong>
-                    <small>El cliente y la mascota no se presentaron.</small>
-                </span>
-
-                <i class="bi bi-chevron-right ms-auto"></i>
-            </button>
-
-        </div>
-
-        <div class="turno-modal-footer">
-            <button
-                type="button"
-                class="btn btn-outline-secondary btn-cerrar-modal-estado">
-                Cerrar
-            </button>
-        </div>
-
-    </div>
-</div>
     `;
 }
 
@@ -421,6 +469,9 @@ async function cargarDatosIniciales() {
         Array.isArray(resultado[2].value)
     ) {
         clientesDisponibles = resultado[2].value;
+        if (mascotasDisponibles.length > 0) {
+            cargarSelectMascotas();
+        }
 
     } else {
 
@@ -459,6 +510,25 @@ async function cargarDatosIniciales() {
 // SELECT DE MASCOTAS
 // ==========================================
 
+function obtenerTextoDuenoMascota(mascota) {
+    if (mascota?.nombreClienteCompleto) {
+        return mascota.nombreClienteCompleto;
+    }
+
+    const clienteId = obtenerIdClienteMascota(mascota);
+    if (clienteId == null) return "";
+
+    const cliente = clientesDisponibles.find(
+        c => Number(c.id) === Number(clienteId)
+    );
+
+    if (cliente) {
+        return `${cliente.nombre || ""} ${cliente.apellido || ""}`.trim();
+    }
+
+    return "";
+}
+
 function cargarSelectMascotas() {
 
     const select = document.getElementById("mascotaTurno");
@@ -471,11 +541,19 @@ function cargarSelectMascotas() {
     select.innerHTML = `
         <option value="">Seleccioná una mascota</option>
 
-        ${mascotasDisponibles.map(mascota => `
-            <option value="${obtenerIdMascota(mascota)}">
-                ${escaparHTML(nombreMascota(mascota))}
-            </option>
-        `).join("")}
+        ${mascotasDisponibles.map(mascota => {
+            const partes = [
+                nombreMascota(mascota),
+                mascota.especie || "",
+                obtenerTextoDuenoMascota(mascota)
+            ].filter(Boolean);
+
+            return `
+                <option value="${obtenerIdMascota(mascota)}">
+                    ${escaparHTML(partes.join(" — "))}
+                </option>
+            `;
+        }).join("")}
     `;
 }
 
@@ -1081,8 +1159,8 @@ function configurarActualizacionEstado() {
             );
 
             // Actualizar los listados
-await cargarListaTurnos();
-await cargarHistorialTurnos(paginaActualHistorial);
+            await cargarListaTurnos();
+            await cargarHistorialTurnos(paginaActualHistorial);
 
         } catch (error) {
 
@@ -1184,9 +1262,6 @@ function obtenerEtiquetaEstado(estado) {
 // NOMBRES E IDENTIFICADORES
 // ==========================================
 
-// Estos métodos contemplan nombres alternativos habituales.
-// Ajustaremos las propiedades si tus DTO utilizan otros nombres.
-
 function obtenerIdMascota(mascota) {
     return mascota.id ?? mascota.mascotaId ?? mascota.idMascota;
 }
@@ -1220,7 +1295,6 @@ function nombreVeterinario(veterinario) {
 // FECHA MÍNIMA DEL FORMULARIO
 // ==========================================
 
-
 function establecerFechaMinima() {
 
     const campo = document.getElementById("fechaHoraTurno");
@@ -1242,31 +1316,67 @@ function establecerFechaMinima() {
 }
 
 
-
 // ==========================================
-// MENSAJES
+// MENSAJES FLOTANTES (TOASTS)
 // ==========================================
 
-function mostrarMensajeTurnos(mensaje, tipo) {
+function mostrarMensajeTurnos(mensaje, tipo = "success", duracionMs = 3500) {
 
-    const contenedor = document.getElementById("mensajeTurnos");
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
 
-    contenedor.innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show" role="alert">
-            ${escaparHTML(mensaje)}
-            <button
-                type="button"
-                class="btn-close"
-                data-bs-dismiss="alert"
-                aria-label="Cerrar"
-            ></button>
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
+
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
         </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
     `;
 
-    contenedor.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest"
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
     });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
 }
 
 function obtenerIdClienteMascota(mascota) {

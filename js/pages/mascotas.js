@@ -13,6 +13,61 @@ const tamanoPaginaMascotas = 10;
 let temporizadorBusquedaMascotas = null;
 
 const REGEX_SOLO_LETRAS = /^[a-zA-ZáéíóúÁÉÍÓÚñÑ ]+$/;
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1090",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
 
 export function mostrarMascotas() {
     return `
@@ -29,8 +84,6 @@ export function mostrarMascotas() {
                 Nueva mascota
             </button>
         </div>
-
-        <div id="mensajeMascotas"></div>
 
         <div class="content-card">
             <div class="content-card-header">
@@ -335,21 +388,62 @@ function formatearSexo(sexo) {
     return sexo;
 }
 
-function mostrarMensaje(mensaje, tipo = "success") {
-    const contenedor = document.getElementById("mensajeMascotas");
+function mostrarMensaje(mensaje, tipo = "success", duracionMs = 3500) {
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
 
-    if (!contenedor) return;
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
 
-    contenedor.innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show"
-             role="alert">
-            ${escaparHTML(mensaje)}
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar"></button>
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
         </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
     `;
+
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
+    });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
 }
 
 function construirUrlFotoValida(fotoUrl) {
@@ -864,11 +958,22 @@ async function eliminarMascota(id) {
     }
 }
 
+function abrirFicha(mascota) {
+    const contenedorPrincipal = document.getElementById("app") || document.querySelector("main") || document.body;
+    if (!contenedorPrincipal) return;
+
+    contenedorPrincipal.innerHTML = mostrarFichaMascota(mascota);
+    inicializarFichaMascota(mascota, async () => {
+        contenedorPrincipal.innerHTML = mostrarMascotas();
+        inicializarMascotas();
+    });
+}
+
 // INICIALIZAR LA PANTALLA
 
-export function inicializarMascotas() {
+export async function inicializarMascotas() {
     document.getElementById("btnNuevaMascota")
-        .addEventListener("click", () => {
+        ?.addEventListener("click", () => {
             if (clientesDisponibles.length === 0) {
                 mostrarMensaje(
                     "Necesitás registrar al menos un cliente antes de cargar una mascota.",
@@ -881,10 +986,10 @@ export function inicializarMascotas() {
         });
 
     document.getElementById("formMascota")
-        .addEventListener("submit", guardarMascota);
+        ?.addEventListener("submit", guardarMascota);
 
     document.getElementById("tablaMascotas")
-        .addEventListener("click", evento => {
+        ?.addEventListener("click", evento => {
             const boton = evento.target.closest("button[data-accion]");
 
             if (!boton) return;
@@ -917,42 +1022,9 @@ export function inicializarMascotas() {
             }
         });
 
-    function abrirFicha(mascota) {
-        const appContent = document.getElementById("app-content");
-
-        appContent.innerHTML = mostrarFichaMascota(mascota);
-
-        inicializarFichaMascota(
-            mascota,
-            () => {
-                appContent.innerHTML = mostrarMascotas();
-                inicializarMascotas();
-            },
-            mascotaActualizada => {
-                const indice = mascotas.findIndex(
-                    item => String(item.id) === String(mascotaActualizada.id)
-                );
-                if (indice !== -1) {
-                    mascotas[indice] = {
-                        ...mascotas[indice],
-                        ...mascotaActualizada
-                    };
-                }
-            }
-        );
-    }
-
-    const modalEl = document.getElementById("mascotaModal");
-    modalEl?.addEventListener("hidden.bs.modal", () => {
-        document.getElementById("formMascota")?.reset();
-        document.querySelectorAll(".modal-backdrop").forEach(b => b.remove());
-        document.body.classList.remove("modal-open");
-        document.body.style.removeProperty("overflow");
-        document.body.style.removeProperty("padding-right");
-    });
-
     configurarFiltrosMascotas();
     configurarPaginacionMascotas();
-    cargarClientesDisponibles();
-    cargarMascotas(0);
+
+    await cargarClientesDisponibles();
+    await cargarMascotas(0);
 }

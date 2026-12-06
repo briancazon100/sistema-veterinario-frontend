@@ -179,7 +179,7 @@ export function mostrarVeterinarios() {
                                 <input type="text"
                                        id="veterinarioEspecialidad"
                                        class="form-control"
-                                       placeholder="Ej. Clínica de pequeños animales"
+                                       placeholder="Ej. Clínica General"
                                        required>
                             </div>
 

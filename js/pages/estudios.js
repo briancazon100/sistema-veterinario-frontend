@@ -4,6 +4,62 @@ let mascotas = [];
 let estudios = [];
 let mascotaSeleccionadaId = null;
 
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1090",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
+
 // ==========================================
 // MOSTRAR PANTALLA
 // ==========================================
@@ -18,8 +74,6 @@ export function mostrarEstudios() {
                 </p>
             </div>
         </div>
-
-        <div id="mensajeEstudios"></div>
 
         <!-- SELECCIONAR MASCOTA -->
         <div class="content-card mb-4">
@@ -611,35 +665,35 @@ function renderizarEstudios() {
         let acciones = "";
 
         // ESTUDIO PENDIENTE
-       if (estado === "PENDIENTE") {
+        if (estado === "PENDIENTE") {
 
-    acciones = `
-        <div class="d-flex flex-wrap gap-2">
+            acciones = `
+                <div class="d-flex flex-wrap gap-2">
 
-            <button type="button"
-                    class="btn btn-sm btn-success"
-                    data-accion="completar"
-                    data-id="${escaparHTML(estudio.id)}"
-                    data-tipo="${escaparHTML(estudio.tipoEstudio || "")}">
+                    <button type="button"
+                            class="btn btn-sm btn-success"
+                            data-accion="completar"
+                            data-id="${escaparHTML(estudio.id)}"
+                            data-tipo="${escaparHTML(estudio.tipoEstudio || "")}">
 
-                <i class="bi bi-file-earmark-check me-1"></i>
-                Completar estudio
+                        <i class="bi bi-file-earmark-check me-1"></i>
+                        Completar estudio
 
-            </button>
+                    </button>
 
-            <button type="button"
-                    class="btn btn-sm btn-outline-danger"
-                    data-accion="cancelar-estudio"
-                    data-id="${escaparHTML(estudio.id)}">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-accion="cancelar-estudio"
+                            data-id="${escaparHTML(estudio.id)}">
 
-                <i class="bi bi-x-circle me-1"></i>
-                Cancelar orden
+                        <i class="bi bi-x-circle me-1"></i>
+                        Cancelar orden
 
-            </button>
+                    </button>
 
-        </div>
-    `;
-}
+                </div>
+            `;
+        }
 
         // ESTUDIO REALIZADO
         else if (estado === "REALIZADO") {
@@ -732,10 +786,6 @@ function renderizarEstudios() {
                             Solicitado: ${fechaSolicitud}
                         </div>
 
-                        <div class="small text-secondary">
-                            Consulta médica #${escaparHTML(estudio.consultaId)}
-                        </div>
-
                     </div>
 
                     <span class="badge text-bg-${clase}">
@@ -790,19 +840,19 @@ function manejarAccionesEstudios(evento) {
 
         return;
     }
-    // CANCELAR ORDEN
-const botonCancelar = origen.closest(
-    '[data-accion="cancelar-estudio"]'
-);
 
-if (botonCancelar) {
-
-    cancelarOrdenEstudio(
-        Number(botonCancelar.dataset.id)
+    const botonCancelar = origen.closest(
+        '[data-accion="cancelar-estudio"]'
     );
 
-    return;
-}
+    if (botonCancelar) {
+
+        cancelarOrdenEstudio(
+            Number(botonCancelar.dataset.id)
+        );
+
+        return;
+    }
 
     const botonArchivo = origen.closest(
         '[data-accion="ver-archivo"]'
@@ -1136,24 +1186,63 @@ function formatearFechaEstudio(fecha) {
 }
 
 
-function mostrarMensajeEstudios(mensaje, tipo = "success") {
+function mostrarMensajeEstudios(mensaje, tipo = "success", duracionMs = 3500) {
 
-    const contenedor =
-        document.getElementById("mensajeEstudios");
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
 
-    contenedor.innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show"
-             role="alert">
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
 
-            ${escaparHTML(mensaje)}
-
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert">
-            </button>
-
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
         </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
     `;
+
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
+    });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
 }
 
 
@@ -1165,6 +1254,7 @@ function mostrarErrorResultado(mensaje, tipo = "danger") {
         </div>
     `;
 }
+
 
 // ==========================================
 // CANCELAR ORDEN DE ESTUDIO
@@ -1202,7 +1292,6 @@ async function cancelarOrdenEstudio(idEstudio) {
             "La orden de estudio fue cancelada correctamente."
         );
 
-        // Actualizamos el historial de la mascota.
         await cargarEstudiosMascota();
 
     } catch (error) {

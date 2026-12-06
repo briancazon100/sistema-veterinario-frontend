@@ -6,6 +6,62 @@ let totalPaginasClientes = 0;
 const tamanoPaginaClientes = 10;
 let temporizadorBusquedaClientes = null;
 
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1090",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
+
 export function mostrarClientes() {
     return `
         <div class="page-heading">
@@ -21,8 +77,6 @@ export function mostrarClientes() {
                 Nuevo cliente
             </button>
         </div>
-
-        <div id="mensajeClientes"></div>
 
         <div class="content-card">
             <div class="content-card-header">
@@ -513,17 +567,64 @@ async function eliminarCliente(id) {
     }
 }
 
-function mostrarMensaje(mensaje, tipo = "success") {
-    document.getElementById("mensajeClientes").innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show"
-             role="alert">
-            ${escaparHTML(mensaje)}
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar"></button>
+// MENSAJES FLOTANTES (TOASTS)
+
+function mostrarMensaje(mensaje, tipo = "success", duracionMs = 3500) {
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
+
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
+
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
         </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
     `;
+
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
+    });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
 }
 
 // INICIALIZAR EL MÓDULO
