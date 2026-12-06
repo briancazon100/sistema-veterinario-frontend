@@ -1574,6 +1574,11 @@ function renderizarAlertasClinicasMascota(mascota) {
     `;
 }
 
+function articuloTipoAtencion(tipo) {
+    if (tipo === "TRATAMIENTO_DIARIO") return "un";
+    return "una";
+}
+
 async function verificarAtencionesEnCursoMascota(mascotaId) {
     atencionEnCursoIgnorada = false;
     if (!mascotaId) return;
@@ -1592,6 +1597,7 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
             mascotasDisponibles.find(m => String(m.id) === String(mascotaId))?.nombre ||
             "Esta mascota";
 
+        const articulo = articuloTipoAtencion(enCurso.tipoAtencion);
         const tipoTexto = formatearTipoAtencion(enCurso.tipoAtencion).toLowerCase();
         const cuandoTexto = formatearFechaRelativaCorta(enCurso.fecha);
         const motivoTexto = enCurso.motivo || "sin motivo especificado";
@@ -1605,8 +1611,7 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
         if (!textoModal || !modalAvisoEl) return;
 
         textoModal.innerHTML = `
-            <strong>${escaparHTML(nombreMascota)}</strong> ya tiene un <strong>${escaparHTML(tipoTexto)}</strong> en curso desde ${escaparHTML(cuandoTexto)} (<strong>${escaparHTML(motivoTexto)}</strong>).<br><br>
-            ¿Querés cargar la evolución de hoy sobre este mismo caso o abrir una atención nueva por otro motivo?
+            <strong>${escaparHTML(nombreMascota)}</strong> tiene ${articulo} ${escaparHTML(tipoTexto)} en curso desde ${escaparHTML(cuandoTexto)} (<strong>${escaparHTML(motivoTexto)}</strong>). ¿Querés cargar la evolución de hoy sobre este mismo caso o abrir una atención nueva por otro motivo?
         `;
 
         const modalAviso = bootstrap.Modal.getOrCreateInstance(modalAvisoEl, {
@@ -1642,7 +1647,6 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
 
         modalAviso.show();
 
-        // Aseguramos que el backdrop de este modal también quede por encima del modal de Nueva Atención
         requestAnimationFrame(() => {
             const backdrops = document.querySelectorAll(".modal-backdrop");
             if (backdrops.length > 1) {

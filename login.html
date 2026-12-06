@@ -29,7 +29,7 @@
       </div>
 
       <h1>VetAdmin</h1>
-      
+
     </div>
 
     <div class="mb-4">
@@ -49,9 +49,9 @@
         </label>
 
         <div class="input-group">
-                        <span class="input-group-text bg-white">
-                            <i class="bi bi-person"></i>
-                        </span>
+          <span class="input-group-text bg-white">
+            <i class="bi bi-person"></i>
+          </span>
 
           <input
                   type="text"
@@ -70,9 +70,9 @@
         </label>
 
         <div class="input-group">
-                        <span class="input-group-text bg-white">
-                            <i class="bi bi-lock"></i>
-                        </span>
+          <span class="input-group-text bg-white">
+            <i class="bi bi-lock"></i>
+          </span>
 
           <input
                   type="password"
@@ -82,6 +82,16 @@
                   placeholder="Tu contraseña"
                   autocomplete="current-password"
                   required>
+
+          <button
+                  type="button"
+                  class="btn btn-outline-secondary bg-white"
+                  id="btnTogglePasswordLogin"
+                  aria-label="Mostrar contraseña"
+                  aria-pressed="false"
+                  title="Mostrar contraseña">
+            <i class="bi bi-eye"></i>
+          </button>
         </div>
       </div>
 
@@ -104,6 +114,46 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const input = document.getElementById("password");
+    const boton = document.getElementById("btnTogglePasswordLogin");
+    if (!input || !boton) return;
+
+    const icono = boton.querySelector("i");
+    let visible = false;
+
+    const aplicarEstado = () => {
+      input.type = visible ? "text" : "password";
+      if (icono) {
+        icono.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
+      }
+      boton.setAttribute("aria-pressed", String(visible));
+      boton.setAttribute(
+        "title",
+        visible ? "Ocultar contraseña" : "Mostrar contraseña"
+      );
+      boton.setAttribute(
+        "aria-label",
+        visible ? "Ocultar contraseña" : "Mostrar contraseña"
+      );
+    };
+
+    boton.addEventListener("click", (evento) => {
+      evento.preventDefault();
+      evento.stopPropagation();
+      visible = !visible;
+      aplicarEstado();
+    });
+
+    input.form?.addEventListener("reset", () => {
+      visible = false;
+      aplicarEstado();
+    });
+
+    aplicarEstado();
+  });
+</script>
 <script type="module" src="/js/login.js"></script>
 
 </body>
