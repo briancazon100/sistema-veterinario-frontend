@@ -1,9 +1,15 @@
 import { apiRequest, escaparHTML } from "../api.js";
 
+const TAMANO_PAGINA_ATENCIONES = 10;
+
 let mascotasDisponibles = [];
 let veterinariosDisponibles = [];
 let atencionesActuales = [];
 let mascotaSeleccionadaId = "";
+let tipoAtencionFiltro = "";
+let paginaActualAtenciones = 0;
+let totalPaginasAtenciones = 0;
+let totalElementosAtenciones = 0;
 let atencionEnCursoIgnorada = false;
 
 // Estado de la pantalla dedicada de evoluciones
@@ -171,6 +177,11 @@ function formatearFechaRelativaCorta(fechaStr) {
     }
 
     return formatearFechaHora(fechaStr);
+}
+
+function articuloTipoAtencion(tipo) {
+    if (tipo === "TRATAMIENTO_DIARIO") return "un";
+    return "una";
 }
 
 function obtenerFechaHoraLocalInput() {
@@ -588,7 +599,7 @@ function renderizarVistaPrincipalAtenciones() {
         <div class="content-card mb-4">
             <div class="content-card-body">
                 <div class="row g-3 align-items-end">
-                    <div class="col-12 col-md-8">
+                    <div class="col-12 col-md-6">
                         <label for="filtroMascotaAtencion" class="form-label fw-semibold">
                             Mascota
                         </label>
@@ -597,12 +608,25 @@ function renderizarVistaPrincipalAtenciones() {
                         </select>
                     </div>
 
-                    <div class="col-12 col-md-4 d-grid">
+                    <div class="col-12 col-md-4">
+                        <label for="filtroTipoAtencion" class="form-label fw-semibold">
+                            Tipo de atención
+                        </label>
+                        <select id="filtroTipoAtencion" class="form-select">
+                            <option value="">Todos los tipos</option>
+                            <option value="CONSULTA">Consulta</option>
+                            <option value="CIRUGIA">Cirugía</option>
+                            <option value="INTERNACION">Internación</option>
+                            <option value="TRATAMIENTO_DIARIO">Tratamiento diario</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-2 d-grid">
                         <button type="button"
                                 class="btn btn-outline-secondary"
                                 id="btnLimpiarMascotaAtencion">
                             <i class="bi bi-x-circle me-1"></i>
-                            Limpiar selección
+                            Limpiar
                         </button>
                     </div>
                 </div>
@@ -644,6 +668,27 @@ function renderizarVistaPrincipalAtenciones() {
                         </tr>
                     </tbody>
                 </table>
+            </div>
+
+            <div class="content-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 border-top d-none"
+                 id="paginacionAtenciones">
+                <small class="text-secondary" id="infoPaginacionAtenciones"></small>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            id="btnPaginaAnteriorAtencion"
+                            disabled>
+                        <i class="bi bi-chevron-left me-1"></i>
+                        Anterior
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            id="btnPaginaSiguienteAtencion"
+                            disabled>
+                        Siguiente
+                        <i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -1247,8 +1292,13 @@ function conectarEventosPantallaEvoluciones() {
             await cargarMascotasYVeterinarios();
             if (mascotaSeleccionadaId) {
                 const filtro = document.getElementById("filtroMascotaAtencion");
+                const filtroTipo = document.getElementById("filtroTipoAtencion");
                 if (filtro) filtro.value = String(mascotaSeleccionadaId);
-                await cargarAtencionesPorMascota(mascotaSeleccionadaId);
+                if (filtroTipo) filtroTipo.value = tipoAtencionFiltro;
+                await cargarAtencionesPorMascota(mascotaSeleccionadaId, {
+                    page: paginaActualAtenciones,
+                    tipo: tipoAtencionFiltro
+                });
             }
         });
 
@@ -1574,21 +1624,20 @@ function renderizarAlertasClinicasMascota(mascota) {
     `;
 }
 
-function articuloTipoAtencion(tipo) {
-    if (tipo === "TRATAMIENTO_DIARIO") return "un";
-    return "una";
-}
-
 async function verificarAtencionesEnCursoMascota(mascotaId) {
     atencionEnCursoIgnorada = false;
     if (!mascotaId) return;
 
     try {
-        const atencionesMascota = await apiRequest(
-            `/consultas-medicas/mascotas/${encodeURIComponent(mascotaId)}`
+        const respuesta = await apiRequest(
+            `/consultas-medicas/${encodeURIComponent(mascotaId)}/buscar?page=0&size=20`
         );
 
-        const lista = Array.isArray(atencionesMascota) ? atencionesMascota : [];
+        const lista = Array.isArray(respuesta)
+            ? respuesta
+            : Array.isArray(respuesta?.content)
+                ? respuesta.content
+                : [];
         const enCurso = lista.find(item => item.estado === "EN_CURSO");
 
         if (!enCurso) return;
@@ -1629,7 +1678,10 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
             const filtroSelect = document.getElementById("filtroMascotaAtencion");
             if (filtroSelect) filtroSelect.value = String(mascotaId);
 
-            await cargarAtencionesPorMascota(mascotaId);
+            await cargarAtencionesPorMascota(mascotaId, {
+                page: 0,
+                tipo: tipoAtencionFiltro
+            });
             await abrirPantallaEvoluciones(enCurso.id);
         };
 
@@ -1708,7 +1760,10 @@ async function cargarMascotasYVeterinarios() {
             if (selectFiltro) {
                 selectFiltro.value = String(mascotaSeleccionadaId);
             }
-            await cargarAtencionesPorMascota(mascotaSeleccionadaId);
+            await cargarAtencionesPorMascota(mascotaSeleccionadaId, {
+                page: paginaActualAtenciones,
+                tipo: tipoAtencionFiltro
+            });
         }
     } catch (error) {
         console.error("Error al cargar mascotas/veterinarios:", error);
@@ -1735,7 +1790,11 @@ function renderizarAtenciones() {
         tabla.innerHTML = `
             <tr>
                 <td colspan="10" class="text-center text-secondary py-4">
-                    Esta mascota todavía no tiene atenciones registradas.
+                    ${
+                        tipoAtencionFiltro
+                            ? "No hay atenciones de este tipo para la mascota seleccionada."
+                            : "Esta mascota todavía no tiene atenciones registradas."
+                    }
                 </td>
             </tr>
         `;
@@ -1793,8 +1852,38 @@ function renderizarAtenciones() {
     }).join("");
 }
 
-async function cargarAtencionesPorMascota(mascotaId) {
+function actualizarControlesPaginacion() {
+    const barra = document.getElementById("paginacionAtenciones");
+    const info = document.getElementById("infoPaginacionAtenciones");
+    const btnAnt = document.getElementById("btnPaginaAnteriorAtencion");
+    const btnSig = document.getElementById("btnPaginaSiguienteAtencion");
+
+    if (!barra || !info || !btnAnt || !btnSig) return;
+
+    if (!mascotaSeleccionadaId || totalElementosAtenciones === 0) {
+        barra.classList.add("d-none");
+        btnAnt.disabled = true;
+        btnSig.disabled = true;
+        return;
+    }
+
+    barra.classList.remove("d-none");
+    const paginaVisible = totalPaginasAtenciones > 0 ? paginaActualAtenciones + 1 : 1;
+    const totalPagVisible = Math.max(totalPaginasAtenciones, 1);
+
+    info.textContent = `Página ${paginaVisible} de ${totalPagVisible} · ${totalElementosAtenciones} registro(s)`;
+    btnAnt.disabled = paginaActualAtenciones <= 0;
+    btnSig.disabled = paginaActualAtenciones + 1 >= totalPaginasAtenciones;
+}
+
+async function cargarAtencionesPorMascota(
+    mascotaId,
+    { page = 0, tipo = tipoAtencionFiltro } = {}
+) {
     mascotaSeleccionadaId = mascotaId || "";
+    paginaActualAtenciones = Math.max(0, Number(page) || 0);
+    tipoAtencionFiltro = tipo || "";
+
     actualizarEstadoBotonNuevaAtencion();
 
     const mascota = mascotasDisponibles.find(
@@ -1810,12 +1899,19 @@ async function cargarAtencionesPorMascota(mascotaId) {
         if (titulo) titulo.textContent = "Historial de atenciones";
         if (subtitulo) subtitulo.textContent = "Seleccioná una mascota para cargar sus atenciones.";
         atencionesActuales = [];
+        totalPaginasAtenciones = 0;
+        totalElementosAtenciones = 0;
         renderizarAtenciones();
+        actualizarControlesPaginacion();
         return;
     }
 
     if (titulo) titulo.textContent = `Atenciones de ${mascota?.nombre || "la mascota"}`;
-    if (subtitulo) subtitulo.textContent = "Historial clínico completo";
+    if (subtitulo) {
+        subtitulo.textContent = tipoAtencionFiltro
+            ? `Filtrado por: ${formatearTipoAtencion(tipoAtencionFiltro)}`
+            : "Historial clínico completo";
+    }
 
     tabla.innerHTML = `
         <tr>
@@ -1827,14 +1923,40 @@ async function cargarAtencionesPorMascota(mascotaId) {
     `;
 
     try {
-        const datos = await apiRequest(
-            `/consultas-medicas/mascotas/${encodeURIComponent(mascotaSeleccionadaId)}`
+        const params = new URLSearchParams({
+            page: String(paginaActualAtenciones),
+            size: String(TAMANO_PAGINA_ATENCIONES)
+        });
+        if (tipoAtencionFiltro) {
+            params.set("tipoAtencion", tipoAtencionFiltro);
+        }
+
+        const respuesta = await apiRequest(
+            `/consultas-medicas/${encodeURIComponent(mascotaSeleccionadaId)}/buscar?${params.toString()}`
         );
-        atencionesActuales = Array.isArray(datos) ? datos : [];
+
+        if (Array.isArray(respuesta)) {
+            atencionesActuales = respuesta;
+            totalElementosAtenciones = respuesta.length;
+            totalPaginasAtenciones = respuesta.length > 0 ? 1 : 0;
+        } else {
+            atencionesActuales = Array.isArray(respuesta?.content) ? respuesta.content : [];
+            totalElementosAtenciones = Number(respuesta?.totalElements ?? atencionesActuales.length);
+            totalPaginasAtenciones = Number(respuesta?.totalPages ?? (atencionesActuales.length > 0 ? 1 : 0));
+            if (typeof respuesta?.number === "number") {
+                paginaActualAtenciones = respuesta.number;
+            }
+        }
+
         renderizarAtenciones();
+        actualizarControlesPaginacion();
     } catch (error) {
         console.error("Error al cargar atenciones:", error);
         atencionesActuales = [];
+        totalPaginasAtenciones = 0;
+        totalElementosAtenciones = 0;
+        renderizarAtenciones();
+        actualizarControlesPaginacion();
         tabla.innerHTML = `
             <tr>
                 <td colspan="10" class="text-center text-danger py-4">
@@ -1927,7 +2049,10 @@ async function guardarAtencion(evento) {
                 : "Atención clínica registrada correctamente."
         );
 
-        await cargarAtencionesPorMascota(mascotaId);
+        await cargarAtencionesPorMascota(mascotaId, {
+            page: 0,
+            tipo: tipoAtencionFiltro
+        });
     } catch (error) {
         console.error("Error al guardar atención:", error);
         mostrarMensaje(error.message, "danger");
@@ -1940,17 +2065,53 @@ function conectarEventosVistaPrincipal() {
     conectarEventosModalEstudios();
 
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
+    const selectFiltroTipo = document.getElementById("filtroTipoAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
     const selectTipo = document.getElementById("atencionTipo");
 
     selectFiltro?.addEventListener("change", () => {
-        cargarAtencionesPorMascota(selectFiltro.value);
+        cargarAtencionesPorMascota(selectFiltro.value, {
+            page: 0,
+            tipo: selectFiltroTipo?.value || ""
+        });
     });
+
+    selectFiltroTipo?.addEventListener("change", () => {
+        if (!mascotaSeleccionadaId) {
+            tipoAtencionFiltro = selectFiltroTipo.value || "";
+            return;
+        }
+        cargarAtencionesPorMascota(mascotaSeleccionadaId, {
+            page: 0,
+            tipo: selectFiltroTipo.value || ""
+        });
+    });
+
+    document.getElementById("btnPaginaAnteriorAtencion")
+        ?.addEventListener("click", () => {
+            if (paginaActualAtenciones > 0 && mascotaSeleccionadaId) {
+                cargarAtencionesPorMascota(mascotaSeleccionadaId, {
+                    page: paginaActualAtenciones - 1,
+                    tipo: tipoAtencionFiltro
+                });
+            }
+        });
+
+    document.getElementById("btnPaginaSiguienteAtencion")
+        ?.addEventListener("click", () => {
+            if (paginaActualAtenciones + 1 < totalPaginasAtenciones && mascotaSeleccionadaId) {
+                cargarAtencionesPorMascota(mascotaSeleccionadaId, {
+                    page: paginaActualAtenciones + 1,
+                    tipo: tipoAtencionFiltro
+                });
+            }
+        });
 
     document.getElementById("btnLimpiarMascotaAtencion")
         ?.addEventListener("click", () => {
             if (selectFiltro) selectFiltro.value = "";
-            cargarAtencionesPorMascota("");
+            if (selectFiltroTipo) selectFiltroTipo.value = "";
+            cargarAtencionesPorMascota("", { page: 0, tipo: "" });
         });
 
     selectTipo?.addEventListener("change", () => {
