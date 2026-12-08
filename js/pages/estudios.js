@@ -95,8 +95,8 @@ export function mostrarEstudios() {
                             <button type="button"
                                     class="btn btn-outline-secondary"
                                     id="btnLimpiarBusquedaMascota"
-                                    title="Limpiar búsqueda de mascota"
-                                    aria-label="Limpiar búsqueda de mascota">
+                                    title="Limpiar búsqueda y selección de mascota"
+                                    aria-label="Limpiar búsqueda y selección de mascota">
                                 <i class="bi bi-x-lg"></i>
                             </button>
                         </div>
@@ -438,11 +438,18 @@ export function inicializarEstudios() {
     document.getElementById("btnLimpiarBusquedaMascota")
         ?.addEventListener("click", () => {
             const inputBusqueda = document.getElementById("buscarMascotaEstudios");
+            const selector = document.getElementById("filtroMascotaEstudios");
+
             if (inputBusqueda) {
                 inputBusqueda.value = "";
-                inputBusqueda.focus();
             }
-            filtrarSelectMascotas();
+            if (selector) {
+                selector.value = "";
+            }
+
+            renderizarOpcionesMascotas(mascotas, "");
+            cargarEstudiosMascota();
+            inputBusqueda?.focus();
         });
 
     document.getElementById("filtroMascotaEstudios")
@@ -514,8 +521,7 @@ function renderizarOpcionesMascotas(listaMascotas, valorActual = "") {
 
     if (ayuda) {
         ayuda.textContent = consultaActiva
-            ? `Mostrando ${listaMascotas.length} coincidencia(s) de ${mascotas.length} mascota(s).`
-            : `${mascotas.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
+            ? `Mostrando ${listaMascotas.length} coincidencia(s) de ${mascotas.length} mascota(s).` : `${mascotas.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
     }
 }
 
@@ -999,10 +1005,7 @@ function abrirFormularioResultado(id, tipo) {
         .replaceChildren();
 
     document.getElementById("tituloResultadoGeneral").textContent =
-        `Completar estudio: ${tipo}`;
-
-    document.getElementById("detalleResultadoGeneral").textContent =
-        `Estudio #${id}. Ingresá el informe correspondiente.`;
+        `Completar estudio: ${tipo}`;  document.getElementById("detalleResultadoGeneral").textContent = `Estudio #${id}. Ingresá el informe correspondiente.`;
 
     bootstrap.Modal
         .getOrCreateInstance(
@@ -1243,8 +1246,7 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
 
         contenedor.appendChild(audio);
     }
-
-    // OTROS FORMATOS
+// OTROS FORMATOS
     else {
 
         const mensaje = document.createElement("div");

@@ -157,6 +157,16 @@ export function mostrarTurnos() {
 
                         <div class="col-12 d-flex justify-content-end">
                             <button
+                            type="button"
+                            class="btn btn-outline-secondary"
+                            id="btnLimpiarFormularioTurno"
+                            >
+                            <i class="bi bi-eraser me-1"></i>
+                            Limpiar
+                            </button>
+
+
+                            <button
                                 type="submit"
                                 class="btn btn-primary"
                                 id="btnGuardarTurno"
@@ -700,6 +710,25 @@ function configurarFormularioTurno() {
 
     // Actualizar la fecha mínima cada vez que se selecciona el campo.
     const campoFechaHora = document.getElementById("fechaHoraTurno");
+    const inputBuscarMascota = document.getElementById("buscarMascotaTurno");
+
+    document.getElementById("btnLimpiarFormularioTurno")
+        ?.addEventListener("click", () => {
+            const selectMascota = document.getElementById("mascotaTurno");
+            const selectVet = document.getElementById("veterinarioTurno");
+            const inputMotivo = document.getElementById("motivoTurno");
+            const inputFecha = document.getElementById("fechaHoraTurno");
+
+            if (inputBuscarMascota) inputBuscarMascota.value = "";
+            if (selectMascota) selectMascota.value = "";
+            if (selectVet) selectVet.value = "";
+            if (inputMotivo) inputMotivo.value = "";
+            if (inputFecha) inputFecha.value = "";
+
+            renderizarOpcionesMascotasTurno(mascotasDisponibles, "");
+            establecerFechaMinima();
+            inputBuscarMascota?.focus();
+        });
 
     campoFechaHora.addEventListener("focus", establecerFechaMinima);
 
@@ -742,7 +771,8 @@ function configurarFormularioTurno() {
             mostrarMensajeTurnos("Turno registrado correctamente.", "success");
 
             formulario.reset();
-            cargarSelectMascotas();
+            if (inputBuscarMascota) inputBuscarMascota.value = "";
+            renderizarOpcionesMascotasTurno(mascotasDisponibles, "");
             establecerFechaMinima();
 
             await cargarListaTurnos();
@@ -767,7 +797,6 @@ function configurarFormularioTurno() {
         }
     });
 }
-
 
 // ==========================================
 // LISTADO DE TURNOS

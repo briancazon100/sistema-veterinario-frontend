@@ -2005,14 +2005,15 @@ async function cargarAtencionesPorMascota(
     const tabla = document.getElementById("tablaAtenciones");
 
     if (!mascotaSeleccionadaId) {
-        if (titulo) titulo.textContent = "Historial de atenciones";
-        if (subtitulo) subtitulo.textContent = "Seleccioná una mascota para cargar sus atenciones.";
-        atencionesActuales = [];
-        totalPaginasAtenciones = 0;
-        totalElementosAtenciones = 0;
-        renderizarAtenciones();
-        actualizarControlesPaginacion();
-        return;
+       if (selectFiltro) selectFiltro.value = "";
+    if (titulo) titulo.textContent = "Historial de atenciones";
+    if (subtitulo) subtitulo.textContent = "Seleccioná una mascota para cargar sus atenciones.";
+    atencionesActuales = [];
+    totalPaginasAtenciones = 0;
+    totalElementosAtenciones = 0;
+    renderizarAtenciones();
+    actualizarControlesPaginacion();
+    return;
     }
 
     if (titulo) titulo.textContent = `Atenciones de ${mascota?.nombre || "la mascota"}`;
@@ -2208,14 +2209,17 @@ function conectarEventosVistaPrincipal() {
                 });
             }
         });
-
-    document.getElementById("btnLimpiarMascotaAtencion")
-        ?.addEventListener("click", () => {
-            if (inputBuscarMascota) inputBuscarMascota.value = "";
-            if (selectFiltro) selectFiltro.value = "";
-            filtrarFiltroMascotaAtencion();
-            cargarAtencionesPorMascota("", { page: 0 });
-        });
+document.getElementById("btnLimpiarMascotaAtencion")
+    ?.addEventListener("click", () => {
+        if (inputBuscarMascota) {
+            inputBuscarMascota.value = "";
+        }
+        if (selectFiltro) {
+            selectFiltro.value = "";
+        }
+        renderizarOpcionesFiltroMascotaAtencion(mascotasDisponibles, "");
+        cargarAtencionesPorMascota("", { page: 0 });
+    });
 
     selectTipo?.addEventListener("change", () => {
         sincronizarReglasTipoAtencion();
