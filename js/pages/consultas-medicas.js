@@ -2,6 +2,8 @@ import { apiRequest, escaparHTML } from "../api.js";
 
 const TAMANO_PAGINA_ATENCIONES = 10;
 
+const TIPOS_EVOLUTIVOS = ["CIRUGIA", "INTERNACION", "TRATAMIENTO_DIARIO"];
+
 let mascotasDisponibles = [];
 let veterinariosDisponibles = [];
 let atencionesActuales = [];
@@ -11,9 +13,13 @@ let totalPaginasAtenciones = 0;
 let totalElementosAtenciones = 0;
 let atencionEnCursoIgnorada = false;
 
+// Estado del modal de cambio de tipo de atención
+let atencionEditandoTipo = null;
+
 // Estado de la pantalla dedicada de evoluciones
 let atencionActivaEvoluciones = null;
 let evolucionesActivas = [];
+let confirmacionFallecidoPendiente = false;
 
 // Estado del modal de estudios por atención
 let atencionActivaEstudios = null;
@@ -218,6 +224,29 @@ function formatearTipoAtencion(tipo) {
     return mapa[tipo] || tipo || "—";
 }
 
+function formatearEstadoAtencion(estado) {
+    const normalizado = String(estado || "").toUpperCase();
+    if (normalizado === "FINALIZADA") return "Finalizada (Alta)";
+    if (normalizado === "FALLECIDO") return "Fallecido";
+    return "En curso";
+}
+
+function esAtencionCerrada(atencion) {
+    const estado = String(atencion?.estado || "").toUpperCase();
+    return estado === "FINALIZADA" || estado === "FALLECIDO";
+}
+
+function puedeCambiarTipoAtencion(atencion) {
+    if (!atencion) return false;
+    const estado = String(atencion.estado || "").toUpperCase();
+    const tipo = String(atencion.tipoAtencion || "").toUpperCase();
+    return estado === "EN_CURSO" && tipo !== "CONSULTA";
+}
+
+function obtenerMascotaIdDeAtencion(atencion) {
+    return atencion?.mascotaId ?? atencion?.mascota?.id ?? mascotaSeleccionadaId;
+}
+
 function badgeTipoAtencion(tipo) {
     const estilos = {
         CONSULTA: "bg-primary-subtle text-primary-emphasis border-primary-subtle",
@@ -230,8 +259,12 @@ function badgeTipoAtencion(tipo) {
 }
 
 function badgeEstadoAtencion(estado) {
-    if (estado === "FINALIZADA") {
+    const normalizado = String(estado || "").toUpperCase();
+    if (normalizado === "FINALIZADA") {
         return `<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Finalizada</span>`;
+    }
+    if (normalizado === "FALLECIDO") {
+        return `<span class="badge text-bg-dark"><i class="bi bi-x-octagon me-1"></i>Fallecido</span>`;
     }
     return `<span class="badge text-bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>En curso</span>`;
 }
@@ -496,19 +529,19 @@ async function abrirModalEstudiosDeAtencion(atencion) {
 
     const msgBox = document.getElementById("mensajeModalEstudios");
     const formOrden = document.getElementById("formNuevaOrdenEstudioAtencion");
-    const estaFinalizada = atencion.estado === "FINALIZADA";
+    const estaCerrada = esAtencionCerrada(atencion);
 
     if (formOrden) {
-        formOrden.classList.toggle("d-none", estaFinalizada);
+        formOrden.classList.toggle("d-none", estaCerrada);
         formOrden.reset();
     }
 
     if (msgBox) {
-        msgBox.innerHTML = estaFinalizada
+        msgBox.innerHTML = estaCerrada
             ? `
                 <div class="alert alert-secondary py-2 small mb-3" role="alert">
                     <i class="bi bi-info-circle me-1"></i>
-                    Atención <strong>Finalizada</strong>: podés consultar los estudios asociados, pero no solicitar nuevas órdenes.
+                    Atención <strong>${escaparHTML(formatearEstadoAtencion(atencion.estado))}</strong>: podés consultar los estudios asociados, pero no solicitar nuevas órdenes.
                 </div>
             `
             : "";
@@ -555,8 +588,8 @@ function conectarEventosModalEstudios() {
         ?.addEventListener("submit", async evento => {
             evento.preventDefault();
 
-            if (!atencionActivaEstudios || atencionActivaEstudios.estado === "FINALIZADA") {
-                mostrarMensaje("No se pueden crear nuevas órdenes de estudio en una atención finalizada.", "warning");
+            if (!atencionActivaEstudios || esAtencionCerrada(atencionActivaEstudios)) {
+                mostrarMensaje("No se pueden crear nuevas órdenes de estudio en una atención cerrada.", "warning");
                 return;
             }
 
@@ -589,6 +622,178 @@ function conectarEventosModalEstudios() {
             } catch (error) {
                 console.error("Error al crear orden de estudio:", error);
                 mostrarMensaje(error.message || "No se pudo solicitar el estudio.", "danger");
+            } finally {
+                btn.disabled = false;
+            }
+        });
+}
+
+// ============================================================================
+// MODAL: CAMBIAR TIPO DE ATENCIÓN (EPISODIO EN CURSO NO CONSULTA)
+// ============================================================================
+
+function renderizarModalEditarTipoAtencion() {
+    return `
+        <div class="modal fade"
+             id="modalEditarTipoAtencion"
+             tabindex="-1"
+             aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h5 class="modal-title mb-0">Cambiar tipo de atención</h5>
+                            <small class="text-secondary" id="subtituloModalEditarTipo"></small>
+                        </div>
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Cerrar"></button>
+                    </div>
+
+                    <form id="formEditarTipoAtencion">
+                        <div class="modal-body">
+                            <div class="alert alert-light border small text-secondary mb-3" id="resumenCasoEditarTipo"></div>
+
+                            <div class="mb-3">
+                                <label for="nuevoTipoAtencionSelect" class="form-label fw-semibold">
+                                    Nuevo tipo de atención *
+                                </label>
+                                <select id="nuevoTipoAtencionSelect" class="form-select" required>
+                                    <option value="">Seleccioná el nuevo tipo</option>
+                                </select>
+                                <div class="form-text">
+                                    Se conserva el mismo episodio clínico y su historial de evoluciones. Las consultas simples no cambian de tipo.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button"
+                                    class="btn btn-light"
+                                    data-bs-dismiss="modal">
+                                Cancelar
+                            </button>
+                            <button type="submit"
+                                    id="btnGuardarTipoAtencion"
+                                    class="btn btn-primary">
+                                <i class="bi bi-check2 me-1"></i>
+                                Guardar cambio
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function abrirModalEditarTipoAtencion(atencionId) {
+    const atencion = atencionesActuales.find(item => String(item.id) === String(atencionId));
+    if (!atencion) return;
+
+    if (!puedeCambiarTipoAtencion(atencion)) {
+        mostrarMensaje(
+            esAtencionCerrada(atencion)
+                ? "No se puede modificar el tipo de una atención ya cerrada."
+                : "Una atención de tipo Consulta no puede cambiar su tipo de atención.",
+            "warning"
+        );
+        return;
+    }
+
+    atencionEditandoTipo = atencion;
+
+    const subtitulo = document.getElementById("subtituloModalEditarTipo");
+    if (subtitulo) {
+        subtitulo.textContent = `${obtenerNombreMascota(atencion)} · Inicio: ${formatearFecha(atencion.fecha)}`;
+    }
+
+    const resumen = document.getElementById("resumenCasoEditarTipo");
+    if (resumen) {
+        resumen.innerHTML = `
+            <div><strong>Motivo:</strong> ${escaparHTML(atencion.motivo || "—")}</div>
+            <div><strong>Tipo actual:</strong> ${escaparHTML(formatearTipoAtencion(atencion.tipoAtencion))}</div>
+            <div><strong>Estado:</strong> ${escaparHTML(formatearEstadoAtencion(atencion.estado))}</div>
+        `;
+    }
+
+    const selectTipo = document.getElementById("nuevoTipoAtencionSelect");
+    if (selectTipo) {
+        const opcionesDisponibles = TIPOS_EVOLUTIVOS.filter(
+            tipo => tipo !== String(atencion.tipoAtencion || "").toUpperCase()
+        );
+
+        selectTipo.innerHTML = `
+            <option value="">Seleccioná el nuevo tipo</option>
+            ${opcionesDisponibles.map(tipo => `
+                <option value="${escaparHTML(tipo)}">${escaparHTML(formatearTipoAtencion(tipo))}</option>
+            `).join("")}
+        `;
+        selectTipo.value = "";
+    }
+
+    bootstrap.Modal
+        .getOrCreateInstance(document.getElementById("modalEditarTipoAtencion"))
+        .show();
+}
+
+function conectarEventosModalEditarTipo() {
+    document.getElementById("formEditarTipoAtencion")
+        ?.addEventListener("submit", async evento => {
+            evento.preventDefault();
+
+            if (!atencionEditandoTipo || !puedeCambiarTipoAtencion(atencionEditandoTipo)) {
+                mostrarMensaje("Esta atención no permite cambiar su tipo.", "warning");
+                return;
+            }
+
+            const nuevoTipo = document.getElementById("nuevoTipoAtencionSelect")?.value;
+            if (!nuevoTipo || nuevoTipo === atencionEditandoTipo.tipoAtencion) {
+                mostrarMensaje("Seleccioná un tipo de atención distinto al actual.", "warning");
+                return;
+            }
+
+            const btn = document.getElementById("btnGuardarTipoAtencion");
+            btn.disabled = true;
+
+            try {
+                const actualizada = await apiRequest(
+                    `/consultas-medicas/${encodeURIComponent(atencionEditandoTipo.id)}/editarTipoAtencion`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                            tipoAtencion: nuevoTipo,
+                            estadoAtencionClinica: atencionEditandoTipo.estado || "EN_CURSO"
+                        })
+                    }
+                );
+
+                bootstrap.Modal
+                    .getOrCreateInstance(document.getElementById("modalEditarTipoAtencion"))
+                    .hide();
+
+                atencionesActuales = atencionesActuales.map(item =>
+                    String(item.id) === String(atencionEditandoTipo.id)
+                        ? {
+                            ...item,
+                            ...(actualizada || {}),
+                            tipoAtencion: actualizada?.tipoAtencion || nuevoTipo,
+                            estado: actualizada?.estado || item.estado || "EN_CURSO"
+                        }
+                        : item
+                );
+
+                renderizarAtenciones();
+                atencionEditandoTipo = null;
+
+                mostrarMensaje(
+                    `Tipo de atención actualizado a ${formatearTipoAtencion(nuevoTipo)}.`,
+                    "success"
+                );
+            } catch (error) {
+                console.error("Error al editar tipo de atención:", error);
+                mostrarMensaje(error.message || "No se pudo actualizar el tipo de atención.", "danger");
             } finally {
                 btn.disabled = false;
             }
@@ -969,6 +1174,7 @@ function renderizarVistaPrincipalAtenciones() {
             </div>
         </div>
 
+        ${renderizarModalEditarTipoAtencion()}
         ${renderizarModalEstudiosAtencion()}
     `;
 }
@@ -978,7 +1184,7 @@ function renderizarVistaPrincipalAtenciones() {
 // ============================================================================
 
 function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
-    const estaFinalizada = atencion.estado === "FINALIZADA";
+    const estaCerrada = esAtencionCerrada(atencion);
 
     const filasEvoluciones = evoluciones.length === 0
         ? `
@@ -1027,7 +1233,7 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                     Estudios
                 </button>
                 ${
-                    !estaFinalizada
+                    !estaCerrada
                         ? `
                             <button type="button"
                                     class="btn btn-primary"
@@ -1036,10 +1242,10 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                                 Nueva evolución
                             </button>
                             <button type="button"
-                                    class="btn btn-success"
+                                    class="btn btn-dark"
                                     id="btnFinalizarAtencionPantalla">
                                 <i class="bi bi-check2-circle me-1"></i>
-                                Finalizar atención
+                                Cerrar caso
                             </button>
                         `
                         : ""
@@ -1090,9 +1296,9 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
             <div class="content-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                 <h2 class="h6 mb-0">Registro de evoluciones (${evoluciones.length})</h2>
                 ${
-                    estaFinalizada
-                        ? `<span class="small text-success fw-medium"><i class="bi bi-lock-fill me-1"></i>Atención finalizada — registro cerrado</span>`
-                        : `<span class="small text-secondary">Cargá cada control o evolución hasta dar el alta</span>`
+                    estaCerrada
+                        ? `<span class="small text-secondary fw-medium"><i class="bi bi-lock-fill me-1"></i>Atención ${escaparHTML(formatearEstadoAtencion(atencion.estado))} — registro cerrado</span>`
+                        : `<span class="small text-secondary">Cargá cada control o evolución hasta cerrar el caso</span>`
                 }
             </div>
 
@@ -1114,7 +1320,7 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
         </div>
 
         ${
-            !estaFinalizada
+            !estaCerrada
                 ? `
                     <div class="modal fade"
                          id="modalNuevaEvolucion"
@@ -1227,7 +1433,7 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                         <div class="modal-dialog modal-dialog-centered">
                             <div class="modal-content">
                                 <div class="modal-header">
-                                    <h5 class="modal-title">Finalizar atención clínica</h5>
+                                    <h5 class="modal-title">Cerrar caso clínico</h5>
                                     <button type="button"
                                             class="btn-close"
                                             data-bs-dismiss="modal"
@@ -1236,9 +1442,22 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
 
                                 <form id="formFinalizarAtencion">
                                     <div class="modal-body">
-                                        <p class="small text-secondary">
-                                            Al marcar esta atención como <strong>Finalizada</strong>, se registrará el alta del proceso.
+                                        <p class="small text-secondary mb-3">
+                                            Elegí el resultado de cierre para <strong>${escaparHTML(obtenerNombreMascota(atencion))}</strong> y registrá la fecha de fin.
                                         </p>
+
+                                        <div class="mb-3">
+                                            <label for="estadoCierreAtencionSelect" class="form-label fw-semibold">
+                                                Resolución del caso *
+                                            </label>
+                                            <select id="estadoCierreAtencionSelect"
+                                                    class="form-select"
+                                                    required>
+                                                <option value="FINALIZADA">Finalizada (Alta)</option>
+                                                <option value="FALLECIDO">Fallecido</option>
+                                            </select>
+                                        </div>
+
                                         <div class="mb-3">
                                             <label for="fechaFinFinalizarInput" class="form-label">
                                                 Fecha de fin *
@@ -1248,6 +1467,27 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                                                    class="form-control"
                                                    value="${fechaActualLocal()}"
                                                    required>
+                                        </div>
+
+                                        <div id="avisoConfirmacionFallecido"
+                                             class="alert alert-danger border-danger d-none mb-0"
+                                             role="alert">
+                                            <div class="fw-bold small mb-1">
+                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                                Confirmación requerida para marcar como Fallecido
+                                            </div>
+                                            <p class="small mb-2">
+                                                Vas a registrar el cierre de <strong>${escaparHTML(obtenerNombreMascota(atencion))}</strong> como <strong>FALLECIDO</strong>. Esta acción cerrará el caso y no podrá modificarse luego.
+                                            </p>
+                                            <div class="form-check">
+                                                <input class="form-check-input"
+                                                       type="checkbox"
+                                                       id="checkConfirmarFallecido">
+                                                <label class="form-check-label small fw-medium"
+                                                       for="checkConfirmarFallecido">
+                                                    Sí, estoy seguro de marcar este caso como Fallecido
+                                                </label>
+                                            </div>
                                         </div>
                                     </div>
 
@@ -1260,7 +1500,7 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                                         <button type="submit"
                                                 id="btnConfirmarFinalizarAtencion"
                                                 class="btn btn-success">
-                                            Marcar como finalizada
+                                            Cerrar caso
                                         </button>
                                     </div>
                                 </form>
@@ -1275,12 +1515,39 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
     `;
 }
 
+function sincronizarEstadoCierreModal() {
+    const selectEstado = document.getElementById("estadoCierreAtencionSelect");
+    const avisoFallecido = document.getElementById("avisoConfirmacionFallecido");
+    const checkFallecido = document.getElementById("checkConfirmarFallecido");
+    const btnConfirmar = document.getElementById("btnConfirmarFinalizarAtencion");
+
+    if (!selectEstado || !avisoFallecido || !btnConfirmar) return;
+
+    const esFallecido = selectEstado.value === "FALLECIDO";
+    confirmacionFallecidoPendiente = false;
+
+    if (checkFallecido) {
+        checkFallecido.checked = false;
+    }
+
+    avisoFallecido.classList.toggle("d-none", !esFallecido);
+
+    if (esFallecido) {
+        btnConfirmar.className = "btn btn-danger";
+        btnConfirmar.innerHTML = `<i class="bi bi-x-octagon me-1"></i>Confirmar fallecimiento`;
+    } else {
+        btnConfirmar.className = "btn btn-success";
+        btnConfirmar.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Marcar como finalizada`;
+    }
+}
+
 async function abrirPantallaEvoluciones(atencionId) {
     const atencion = atencionesActuales.find(item => String(item.id) === String(atencionId));
     if (!atencion) return;
 
     atencionActivaEvoluciones = atencion;
     evolucionesActivas = [];
+    confirmacionFallecidoPendiente = false;
 
     const appContent = document.getElementById("app-content");
     if (!appContent) return;
@@ -1326,6 +1593,7 @@ function conectarEventosPantallaEvoluciones() {
         ?.addEventListener("click", async () => {
             atencionActivaEvoluciones = null;
             evolucionesActivas = [];
+            confirmacionFallecidoPendiente = false;
             const appContent = document.getElementById("app-content");
             if (!appContent) return;
             appContent.innerHTML = renderizarVistaPrincipalAtenciones();
@@ -1349,6 +1617,10 @@ function conectarEventosPantallaEvoluciones() {
 
     document.getElementById("btnAbrirNuevaEvolucionPantalla")
         ?.addEventListener("click", () => {
+            if (esAtencionCerrada(atencionActivaEvoluciones)) {
+                mostrarMensaje("No se pueden cargar evoluciones en una atención cerrada.", "warning");
+                return;
+            }
             document.getElementById("formEvolucion")?.reset();
             const fechaInput = document.getElementById("evolucionFechaHora");
             if (fechaInput) fechaInput.value = obtenerFechaHoraLocalInput();
@@ -1359,19 +1631,42 @@ function conectarEventosPantallaEvoluciones() {
 
     document.getElementById("btnFinalizarAtencionPantalla")
         ?.addEventListener("click", () => {
+            if (esAtencionCerrada(atencionActivaEvoluciones)) {
+                mostrarMensaje("Esta atención ya se encuentra cerrada.", "warning");
+                return;
+            }
+
             const fechaFinInput = document.getElementById("fechaFinFinalizarInput");
+            const selectEstadoCierre = document.getElementById("estadoCierreAtencionSelect");
+
             if (fechaFinInput) {
                 fechaFinInput.value = atencionActivaEvoluciones?.fechaFin || fechaActualLocal();
             }
+            if (selectEstadoCierre) {
+                selectEstadoCierre.value = "FINALIZADA";
+            }
+
+            sincronizarEstadoCierreModal();
+
             bootstrap.Modal
                 .getOrCreateInstance(document.getElementById("modalFinalizarAtencion"))
                 .show();
         });
 
+    document.getElementById("estadoCierreAtencionSelect")
+        ?.addEventListener("change", () => {
+            sincronizarEstadoCierreModal();
+        });
+
+    document.getElementById("checkConfirmarFallecido")
+        ?.addEventListener("change", evento => {
+            confirmacionFallecidoPendiente = Boolean(evento.target.checked);
+        });
+
     document.getElementById("formEvolucion")
         ?.addEventListener("submit", async evento => {
             evento.preventDefault();
-            if (!atencionActivaEvoluciones || atencionActivaEvoluciones.estado === "FINALIZADA") return;
+            if (!atencionActivaEvoluciones || esAtencionCerrada(atencionActivaEvoluciones)) return;
 
             const fechaHoraRaw = document.getElementById("evolucionFechaHora").value;
             const veterinarioId = document.getElementById("evolucionVeterinario").value;
@@ -1419,8 +1714,43 @@ function conectarEventosPantallaEvoluciones() {
             evento.preventDefault();
             if (!atencionActivaEvoluciones) return;
 
-            const fechaFin = document.getElementById("fechaFinFinalizarInput").value;
-            if (!fechaFin) return;
+            if (esAtencionCerrada(atencionActivaEvoluciones)) {
+                mostrarMensaje("Esta atención ya está cerrada y no puede editarse.", "warning");
+                return;
+            }
+
+            const fechaFin = document.getElementById("fechaFinFinalizarInput")?.value;
+            const estadoCierre = document.getElementById("estadoCierreAtencionSelect")?.value || "FINALIZADA";
+            const mascotaIdRaw = obtenerMascotaIdDeAtencion(atencionActivaEvoluciones);
+
+            if (!fechaFin || !estadoCierre || !mascotaIdRaw) {
+                mostrarMensaje("Completá la fecha de fin y verificá los datos del caso.", "warning");
+                return;
+            }
+
+            if (estadoCierre === "FALLECIDO") {
+                const checkFallecido = document.getElementById("checkConfirmarFallecido");
+                const avisoFallecido = document.getElementById("avisoConfirmacionFallecido");
+
+                avisoFallecido?.classList.remove("d-none");
+
+                if (!checkFallecido?.checked) {
+                    confirmacionFallecidoPendiente = true;
+                    mostrarMensaje(
+                        "Marcá la casilla de confirmación para registrar el caso como Fallecido.",
+                        "warning"
+                    );
+                    checkFallecido?.focus();
+                    return;
+                }
+
+                const seguro = window.confirm(
+                    `¿Estás seguro de que querés marcar la atención de ${obtenerNombreMascota(atencionActivaEvoluciones)} como FALLECIDO con fecha ${formatearFecha(fechaFin)}?`
+                );
+                if (!seguro) {
+                    return;
+                }
+            }
 
             const btn = document.getElementById("btnConfirmarFinalizarAtencion");
             btn.disabled = true;
@@ -1432,7 +1762,8 @@ function conectarEventosPantallaEvoluciones() {
                         method: "PATCH",
                         body: JSON.stringify({
                             fechaFin,
-                            estadoAtencionClinica: "FINALIZADA"
+                            estadoAtencionClinica: estadoCierre,
+                            mascotaId: Number(mascotaIdRaw)
                         })
                     }
                 );
@@ -1441,14 +1772,33 @@ function conectarEventosPantallaEvoluciones() {
                     .getOrCreateInstance(document.getElementById("modalFinalizarAtencion"))
                     .hide();
 
+                const estadoResultante = actualizada?.estado || estadoCierre;
+
                 atencionActivaEvoluciones = {
                     ...atencionActivaEvoluciones,
                     ...(actualizada || {}),
-                    fechaFin,
-                    estado: "FINALIZADA"
+                    fechaFin: actualizada?.fechaFin || fechaFin,
+                    estado: estadoResultante
                 };
 
-                mostrarMensaje("Atención clínica finalizada correctamente.", "success");
+                atencionesActuales = atencionesActuales.map(item =>
+                    String(item.id) === String(atencionActivaEvoluciones.id)
+                        ? {
+                            ...item,
+                            fechaFin: atencionActivaEvoluciones.fechaFin,
+                            estado: estadoResultante
+                        }
+                        : item
+                );
+
+                confirmacionFallecidoPendiente = false;
+
+                mostrarMensaje(
+                    estadoResultante === "FALLECIDO"
+                        ? "El caso se cerró con estado Fallecido."
+                        : "Atención clínica finalizada correctamente.",
+                    estadoResultante === "FALLECIDO" ? "info" : "success"
+                );
 
                 const appContent = document.getElementById("app-content");
                 if (appContent) {
@@ -1459,8 +1809,8 @@ function conectarEventosPantallaEvoluciones() {
                     conectarEventosPantallaEvoluciones();
                 }
             } catch (error) {
-                console.error("Error al finalizar atención:", error);
-                mostrarMensaje(error.message || "No se pudo finalizar la atención.", "danger");
+                console.error("Error al cerrar atención:", error);
+                mostrarMensaje(error.message || "No se pudo cerrar la atención.", "danger");
             } finally {
                 btn.disabled = false;
             }
@@ -1519,7 +1869,7 @@ function sincronizarReglasTipoAtencion() {
         inputFechaFin.disabled = true;
         inputFechaFin.required = false;
 
-        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin (al dar el alta)";
+        if (labelFechaFin) labelFechaFin.textContent = "Fecha de fin (al cerrar el caso)";
         ayudaConsulta?.classList.add("d-none");
     }
 }
@@ -1913,6 +2263,7 @@ function renderizarAtenciones() {
 
     tabla.innerHTML = atencionesActuales.map(a => {
         const mostrarBotonEvo = puedeVerEvoluciones(a);
+        const mostrarBotonTipo = puedeCambiarTipoAtencion(a);
 
         return `
             <tr>
@@ -1934,6 +2285,20 @@ function renderizarAtenciones() {
                 <td>${badgeEstadoAtencion(a.estado)}</td>
                 <td class="text-end text-nowrap">
                     <div class="d-inline-flex gap-1">
+                        ${
+                            mostrarBotonTipo
+                                ? `
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-warning text-dark"
+                                            data-accion="editar-tipo"
+                                            data-id="${escaparHTML(a.id)}"
+                                            title="Cambiar tipo de atención">
+                                        <i class="bi bi-arrow-repeat me-1"></i>
+                                        Tipo
+                                    </button>
+                                `
+                                : ""
+                        }
                         <button type="button"
                                 class="btn btn-sm btn-outline-secondary"
                                 data-accion="ver-estudios"
@@ -2168,6 +2533,7 @@ async function guardarAtencion(evento) {
 
 function conectarEventosVistaPrincipal() {
     conectarEventosModalEstudios();
+    conectarEventosModalEditarTipo();
 
     const inputBuscarMascota = document.getElementById("buscarMascotaAtencion");
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
@@ -2270,7 +2636,9 @@ function conectarEventosVistaPrincipal() {
             const accion = boton.dataset.accion;
             const id = boton.dataset.id;
 
-            if (accion === "ver-evoluciones") {
+            if (accion === "editar-tipo") {
+                abrirModalEditarTipoAtencion(id);
+            } else if (accion === "ver-evoluciones") {
                 abrirPantallaEvoluciones(id);
             } else if (accion === "ver-estudios") {
                 const atencion = atencionesActuales.find(item => String(item.id) === String(id));
