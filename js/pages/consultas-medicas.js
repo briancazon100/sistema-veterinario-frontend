@@ -12,6 +12,7 @@ let paginaActualAtenciones = 0;
 let totalPaginasAtenciones = 0;
 let totalElementosAtenciones = 0;
 let atencionEnCursoIgnorada = false;
+let ultimaMascotaFallecidaId = "";
 
 // Estado del modal de cambio de tipo de atención
 let atencionEditandoTipo = null;
@@ -360,6 +361,35 @@ function obtenerNombreMascota(registro) {
     return mascotaId != null ? `Mascota #${mascotaId}` : "—";
 }
 
+function debeLimpiarPorFallecimiento() {
+    return Boolean(ultimaMascotaFallecidaId);
+}
+
+function limpiarSeleccionPorFallecimiento() {
+    mascotaSeleccionadaId = "";
+    paginaActualAtenciones = 0;
+    totalPaginasAtenciones = 0;
+    totalElementosAtenciones = 0;
+    atencionesActuales = [];
+    atencionEnCursoIgnorada = false;
+    atencionEditandoTipo = null;
+    atencionActivaEvoluciones = null;
+    evolucionesActivas = [];
+    confirmacionFallecidoPendiente = false;
+    atencionActivaEstudios = null;
+    estudiosAtencionActuales = [];
+    ultimaMascotaFallecidaId = "";
+
+    const inputBuscar = document.getElementById("buscarMascotaAtencion");
+    const selectFiltro = document.getElementById("filtroMascotaAtencion");
+
+    if (inputBuscar) inputBuscar.value = "";
+    if (selectFiltro) selectFiltro.value = "";
+
+    renderizarOpcionesFiltroMascotaAtencion(mascotasDisponibles, "");
+    cargarAtencionesPorMascota("", { page: 0 });
+}
+
 // ============================================================================
 // MODAL: ESTUDIOS COMPLEMENTARIOS DE UNA ATENCIÓN (SOLO VER Y CREAR ORDEN)
 // ============================================================================
@@ -702,7 +732,7 @@ function abrirModalEditarTipoAtencion(atencionId) {
         return;
     }
 
-    atencionEditandoTipo = atencion;
+    atencionEditandoTipo = { ...atencion };
 
     const subtitulo = document.getElementById("subtituloModalEditarTipo");
     if (subtitulo) {
@@ -773,22 +803,37 @@ function conectarEventosModalEditarTipo() {
                     .getOrCreateInstance(document.getElementById("modalEditarTipoAtencion"))
                     .hide();
 
+                const tipoActualizado = actualizada?.tipoAtencion || nuevoTipo;
+                const estadoActualizado = actualizada?.estado || atencionEditandoTipo.estado || "EN_CURSO";
+
                 atencionesActuales = atencionesActuales.map(item =>
                     String(item.id) === String(atencionEditandoTipo.id)
                         ? {
                             ...item,
                             ...(actualizada || {}),
-                            tipoAtencion: actualizada?.tipoAtencion || nuevoTipo,
-                            estado: actualizada?.estado || item.estado || "EN_CURSO"
+                            tipoAtencion: tipoActualizado,
+                            estado: estadoActualizado
                         }
                         : item
                 );
+
+                if (
+                    atencionActivaEvoluciones &&
+                    String(atencionActivaEvoluciones.id) === String(atencionEditandoTipo.id)
+                ) {
+                    atencionActivaEvoluciones = {
+                        ...atencionActivaEvoluciones,
+                        ...(actualizada || {}),
+                        tipoAtencion: tipoActualizado,
+                        estado: estadoActualizado
+                    };
+                }
 
                 renderizarAtenciones();
                 atencionEditandoTipo = null;
 
                 mostrarMensaje(
-                    `Tipo de atención actualizado a ${formatearTipoAtencion(nuevoTipo)}.`,
+                    `Tipo de atención actualizado a ${formatearTipoAtencion(tipoActualizado)}.`,
                     "success"
                 );
             } catch (error) {
@@ -1545,7 +1590,7 @@ async function abrirPantallaEvoluciones(atencionId) {
     const atencion = atencionesActuales.find(item => String(item.id) === String(atencionId));
     if (!atencion) return;
 
-    atencionActivaEvoluciones = atencion;
+    atencionActivaEvoluciones = { ...atencion };
     evolucionesActivas = [];
     confirmacionFallecidoPendiente = false;
 
@@ -1591,14 +1636,23 @@ function conectarEventosPantallaEvoluciones() {
 
     document.getElementById("btnVolverAAtenciones")
         ?.addEventListener("click", async () => {
+            const limpiarPorFallecido = debeLimpiarPorFallecimiento();
+
             atencionActivaEvoluciones = null;
             evolucionesActivas = [];
             confirmacionFallecidoPendiente = false;
+
             const appContent = document.getElementById("app-content");
             if (!appContent) return;
             appContent.innerHTML = renderizarVistaPrincipalAtenciones();
             conectarEventosVistaPrincipal();
             await cargarMascotasYVeterinarios();
+
+            if (limpiarPorFallecido) {
+                limpiarSeleccionPorFallecimiento();
+                return;
+            }
+
             if (mascotaSeleccionadaId) {
                 const filtro = document.getElementById("filtroMascotaAtencion");
                 if (filtro) filtro.value = String(mascotaSeleccionadaId);
@@ -1781,15 +1835,24 @@ function conectarEventosPantallaEvoluciones() {
                     estado: estadoResultante
                 };
 
-                atencionesActuales = atencionesActuales.map(item =>
-                    String(item.id) === String(atencionActivaEvoluciones.id)
-                        ? {
-                            ...item,
-                            fechaFin: atencionActivaEvoluciones.fechaFin,
-                            estado: estadoResultante
-                        }
-                        : item
-                );
+                if (estadoResultante === "FALLECIDO") {
+                    ultimaMascotaFallecidaId = String(mascotaIdRaw);
+                    mascotaSeleccionadaId = "";
+                    atencionesActuales = [];
+                    paginaActualAtenciones = 0;
+                    totalPaginasAtenciones = 0;
+                    totalElementosAtenciones = 0;
+                } else {
+                    atencionesActuales = atencionesActuales.map(item =>
+                        String(item.id) === String(atencionActivaEvoluciones.id)
+                            ? {
+                                ...item,
+                                fechaFin: atencionActivaEvoluciones.fechaFin,
+                                estado: estadoResultante
+                            }
+                            : item
+                    );
+                }
 
                 confirmacionFallecidoPendiente = false;
 
@@ -2202,7 +2265,9 @@ async function cargarMascotasYVeterinarios() {
             </option>
         `).join("");
 
-        if (selectFiltro) {
+        if (debeLimpiarPorFallecimiento()) {
+            limpiarSeleccionPorFallecimiento();
+        } else if (selectFiltro) {
             filtrarFiltroMascotaAtencion();
         }
 
@@ -2222,6 +2287,14 @@ async function cargarMascotasYVeterinarios() {
         }
 
         if (mascotaSeleccionadaId) {
+            const sigueDisponible = mascotasDisponibles.some(
+                m => String(m.id) === String(mascotaSeleccionadaId)
+            );
+            if (!sigueDisponible) {
+                limpiarSeleccionPorFallecimiento();
+                return;
+            }
+
             if (selectFiltro) {
                 selectFiltro.value = String(mascotaSeleccionadaId);
             }
@@ -2653,6 +2726,13 @@ function conectarEventosVistaPrincipal() {
 }
 
 export function inicializarConsultasMedicas() {
+    atencionActivaEvoluciones = null;
+    evolucionesActivas = [];
+    confirmacionFallecidoPendiente = false;
+    atencionEditandoTipo = null;
+    atencionActivaEstudios = null;
+    estudiosAtencionActuales = [];
+
     conectarEventosVistaPrincipal();
     cargarMascotasYVeterinarios();
 }
