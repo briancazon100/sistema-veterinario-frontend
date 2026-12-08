@@ -656,9 +656,9 @@ function cargarSelectMascotas() {
 
     renderizarOpcionesMascotasTurno(listaFinal, idActual);
 }
-
 function configurarFiltroMascotaTurno() {
     const inputBuscar = document.getElementById("buscarMascotaTurno");
+    const selectMascota = document.getElementById("mascotaTurno");
     const btnLimpiar = document.getElementById("btnLimpiarBusquedaMascotaTurno");
 
     inputBuscar?.addEventListener("input", () => {
@@ -670,10 +670,12 @@ function configurarFiltroMascotaTurno() {
             inputBuscar.value = "";
             inputBuscar.focus();
         }
+        if (selectMascota) {
+            selectMascota.value = "";
+        }
         cargarSelectMascotas();
     });
 }
-
 
 // ==========================================
 // SELECT DE VETERINARIOS
