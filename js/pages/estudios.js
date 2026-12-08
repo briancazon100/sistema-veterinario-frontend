@@ -77,26 +77,47 @@ export function mostrarEstudios() {
 
         <!-- SELECCIONAR MASCOTA -->
         <div class="content-card mb-4">
-            <div class="content-card-header">
+            <div class="content-card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-md-5">
+                        <label for="buscarMascotaEstudios" class="form-label">
+                            Buscar mascota rápido
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-white">
+                                <i class="bi bi-search"></i>
+                            </span>
+                            <input type="search"
+                                   id="buscarMascotaEstudios"
+                                   class="form-control"
+                                   placeholder="Escribí nombre, especie o dueño..."
+                                   autocomplete="off">
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    id="btnLimpiarBusquedaMascota"
+                                    title="Limpiar búsqueda de mascota"
+                                    aria-label="Limpiar búsqueda de mascota">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                    </div>
 
-                <label for="filtroMascotaEstudios" class="form-label">
-                    Seleccioná una mascota
-                </label>
-
-                <select id="filtroMascotaEstudios"
-                        class="form-select">
-
-                    <option value="">
-                        Cargando mascotas...
-                    </option>
-
-                </select>
-
-                <div class="form-text">
-                    Se mostrarán todos los estudios vinculados
-                    a la mascota seleccionada.
+                    <div class="col-12 col-md-7">
+                        <label for="filtroMascotaEstudios" class="form-label">
+                            Mascota seleccionada
+                        </label>
+                        <select id="filtroMascotaEstudios"
+                                class="form-select">
+                            <option value="">
+                                Cargando mascotas...
+                            </option>
+                        </select>
+                    </div>
                 </div>
 
+                <div class="form-text mt-2" id="ayudaFiltroMascotaEstudios">
+                    Escribí para filtrar la lista o elegí directamente en el selector.
+                </div>
             </div>
         </div>
 
@@ -411,6 +432,19 @@ export function mostrarEstudios() {
 
 export function inicializarEstudios() {
 
+    document.getElementById("buscarMascotaEstudios")
+        ?.addEventListener("input", filtrarSelectMascotas);
+
+    document.getElementById("btnLimpiarBusquedaMascota")
+        ?.addEventListener("click", () => {
+            const inputBusqueda = document.getElementById("buscarMascotaEstudios");
+            if (inputBusqueda) {
+                inputBusqueda.value = "";
+                inputBusqueda.focus();
+            }
+            filtrarSelectMascotas();
+        });
+
     document.getElementById("filtroMascotaEstudios")
         .addEventListener("change", cargarEstudiosMascota);
 
@@ -431,8 +465,96 @@ export function inicializarEstudios() {
 
 
 // ==========================================
-// CARGAR MASCOTAS
+// CARGAR Y FILTRAR MASCOTAS
 // ==========================================
+
+function formatearTextoMascota(mascota) {
+    return [
+        mascota.nombre || "",
+        mascota.especie || "",
+        mascota.nombreClienteCompleto || ""
+    ]
+        .filter(Boolean)
+        .join(" — ");
+}
+
+function renderizarOpcionesMascotas(listaMascotas, valorActual = "") {
+    const selector = document.getElementById("filtroMascotaEstudios");
+    const ayuda = document.getElementById("ayudaFiltroMascotaEstudios");
+    if (!selector) return;
+
+    const consultaActiva = (document.getElementById("buscarMascotaEstudios")?.value || "")
+        .trim()
+        .toLowerCase();
+
+    if (listaMascotas.length === 0) {
+        selector.innerHTML = `
+            <option value="">
+                ${consultaActiva ? "No hay mascotas que coincidan con la búsqueda" : "No hay mascotas disponibles"}
+            </option>
+        `;
+        if (ayuda) {
+            ayuda.textContent = consultaActiva
+                ? "Probá con otro nombre, especie o dueño, o limpiá el filtro."
+                : "No se encontraron mascotas registradas.";
+        }
+        return;
+    }
+
+    selector.innerHTML = `
+        <option value="">
+            Seleccioná una mascota
+        </option>
+        ${listaMascotas.map(mascota => `
+            <option value="${escaparHTML(mascota.id)}" ${String(mascota.id) === String(valorActual) ? "selected" : ""}>
+                ${escaparHTML(formatearTextoMascota(mascota))}
+            </option>
+        `).join("")}
+    `;
+
+    if (ayuda) {
+        ayuda.textContent = consultaActiva
+            ? `Mostrando ${listaMascotas.length} coincidencia(s) de ${mascotas.length} mascota(s).`
+            : `${mascotas.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
+    }
+}
+
+function filtrarSelectMascotas() {
+    const selector = document.getElementById("filtroMascotaEstudios");
+    const consulta = (document.getElementById("buscarMascotaEstudios")?.value || "")
+        .trim()
+        .toLowerCase();
+    const idActual = selector?.value || "";
+
+    if (!consulta) {
+        renderizarOpcionesMascotas(mascotas, idActual);
+        return;
+    }
+
+    const coincidencias = mascotas.filter(mascota => {
+        const texto = [
+            mascota.nombre,
+            mascota.especie,
+            mascota.raza,
+            mascota.nombreClienteCompleto
+        ]
+            .join(" ")
+            .toLowerCase();
+
+        return texto.includes(consulta);
+    });
+
+    // Conservamos la mascota ya seleccionada aunque no coincida con el texto actual
+    const seleccionada = idActual
+        ? mascotas.find(m => String(m.id) === String(idActual))
+        : null;
+
+    const listaFinal = seleccionada && !coincidencias.some(m => String(m.id) === String(seleccionada.id))
+        ? [seleccionada, ...coincidencias]
+        : coincidencias;
+
+    renderizarOpcionesMascotas(listaFinal, idActual);
+}
 
 async function cargarMascotas() {
 
@@ -441,27 +563,19 @@ async function cargarMascotas() {
 
     try {
 
-        const datos = await apiRequest("/mascotas");
+        const datos = await apiRequest("/mascotas/buscar?page=0&size=200").catch(() => apiRequest("/mascotas"));
+        const lista = Array.isArray(datos)
+            ? datos
+            : Array.isArray(datos?.content)
+                ? datos.content
+                : null;
 
-        if (!Array.isArray(datos)) {
+        if (!lista) {
             throw new Error("La API devolvió una lista inválida.");
         }
 
-        mascotas = datos;
-
-        selector.innerHTML = `
-            <option value="">
-                Seleccioná una mascota
-            </option>
-
-            ${mascotas.map(mascota => `
-                <option value="${escaparHTML(mascota.id)}">
-                    ${escaparHTML(mascota.nombre)}
-                    — ${escaparHTML(mascota.especie)}
-                    — ${escaparHTML(mascota.nombreClienteCompleto || "")}
-                </option>
-            `).join("")}
-        `;
+        mascotas = lista;
+        filtrarSelectMascotas();
 
     } catch (error) {
 

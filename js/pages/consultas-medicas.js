@@ -6,7 +6,6 @@ let mascotasDisponibles = [];
 let veterinariosDisponibles = [];
 let atencionesActuales = [];
 let mascotaSeleccionadaId = "";
-let tipoAtencionFiltro = "";
 let paginaActualAtenciones = 0;
 let totalPaginasAtenciones = 0;
 let totalElementosAtenciones = 0;
@@ -276,15 +275,43 @@ function formatearConstantesVitales(registro) {
     return partes.length > 0 ? partes.join(" · ") : "—";
 }
 
+function formatearNombreCompletoVeterinario(vet) {
+    if (!vet) return "";
+    return `${vet.nombre || ""} ${vet.apellido || ""}`.trim();
+}
+
 function obtenerNombreVeterinario(registro) {
-    if (registro?.nombreVeterinario) return registro.nombreVeterinario;
-
     const vetId = registro?.veterinarioId ?? registro?.veterinario?.id;
-    const vet = veterinariosDisponibles.find(
-        item => String(item.id) === String(vetId)
-    );
+    const vetPorId = vetId != null
+        ? veterinariosDisponibles.find(item => String(item.id) === String(vetId))
+        : null;
 
-    if (vet) return `${vet.nombre} ${vet.apellido}`;
+    if (vetPorId) {
+        const completo = formatearNombreCompletoVeterinario(vetPorId);
+        if (completo) return completo;
+    }
+
+    if (registro?.veterinario && typeof registro.veterinario === "object") {
+        const completoObj = formatearNombreCompletoVeterinario(registro.veterinario);
+        if (completoObj) return completoObj;
+    }
+
+    if (registro?.nombreVeterinario) {
+        const nombreDto = String(registro.nombreVeterinario).trim();
+        const apellidoDto = String(registro?.apellidoVeterinario || "").trim();
+        if (apellidoDto && !nombreDto.toLowerCase().endsWith(apellidoDto.toLowerCase())) {
+            return `${nombreDto} ${apellidoDto}`.trim();
+        }
+        const vetPorNombre = veterinariosDisponibles.find(
+            item => String(item.nombre || "").trim().toLowerCase() === nombreDto.toLowerCase()
+        );
+        if (vetPorNombre) {
+            const completoMatch = formatearNombreCompletoVeterinario(vetPorNombre);
+            if (completoMatch) return completoMatch;
+        }
+        return nombreDto;
+    }
+
     return vetId != null ? `Veterinario #${vetId}` : "—";
 }
 
@@ -599,25 +626,35 @@ function renderizarVistaPrincipalAtenciones() {
         <div class="content-card mb-4">
             <div class="content-card-body">
                 <div class="row g-3 align-items-end">
-                    <div class="col-12 col-md-6">
+                    <div class="col-12 col-md-5">
+                        <label for="buscarMascotaAtencion" class="form-label fw-semibold">
+                            Buscar mascota rápido
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-white">
+                                <i class="bi bi-search"></i>
+                            </span>
+                            <input type="search"
+                                   id="buscarMascotaAtencion"
+                                   class="form-control"
+                                   placeholder="Escribí nombre, especie o dueño..."
+                                   autocomplete="off">
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    id="btnLimpiarBusquedaMascotaAtencion"
+                                    title="Limpiar búsqueda de mascota"
+                                    aria-label="Limpiar búsqueda de mascota">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-md-5">
                         <label for="filtroMascotaAtencion" class="form-label fw-semibold">
                             Mascota
                         </label>
                         <select id="filtroMascotaAtencion" class="form-select">
                             <option value="">Seleccioná una mascota</option>
-                        </select>
-                    </div>
-
-                    <div class="col-12 col-md-4">
-                        <label for="filtroTipoAtencion" class="form-label fw-semibold">
-                            Tipo de atención
-                        </label>
-                        <select id="filtroTipoAtencion" class="form-select">
-                            <option value="">Todos los tipos</option>
-                            <option value="CONSULTA">Consulta</option>
-                            <option value="CIRUGIA">Cirugía</option>
-                            <option value="INTERNACION">Internación</option>
-                            <option value="TRATAMIENTO_DIARIO">Tratamiento diario</option>
                         </select>
                     </div>
 
@@ -629,6 +666,10 @@ function renderizarVistaPrincipalAtenciones() {
                             Limpiar
                         </button>
                     </div>
+                </div>
+
+                <div class="form-text mt-2" id="ayudaFiltroMascotaAtencion">
+                    Escribí para filtrar la lista o seleccioná una mascota directamente.
                 </div>
 
                 <div id="alertasClinicasMascota"></div>
@@ -952,9 +993,9 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
             return `
                 <tr>
                     <td class="text-nowrap fw-medium">${formatearFechaHora(ev.fechaHora)}</td>
-                    <td class="text-break">${escaparHTML(ev.notasEvolucion || "—")}</td>
-                    <td class="small text-secondary">${escaparHTML(signos)}</td>
-                    <td>${escaparHTML(obtenerNombreVeterinario(ev))}</td>
+                    <td class="text-break" style="min-width: 340px;">${escaparHTML(ev.notasEvolucion || "—")}</td>
+                    <td class="small text-secondary text-nowrap">${escaparHTML(signos)}</td>
+                    <td class="text-nowrap">${escaparHTML(obtenerNombreVeterinario(ev))}</td>
                 </tr>
             `;
         }).join("");
@@ -1055,14 +1096,14 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                 }
             </div>
 
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
+            <div class="table-responsive" style="-webkit-overflow-scrolling: touch;">
+                <table class="table table-hover align-middle mb-0" style="min-width: 780px;">
                     <thead class="table-light">
                         <tr>
-                            <th>Fecha y hora</th>
-                            <th>Notas de evolución</th>
-                            <th>Constantes vitales</th>
-                            <th>Veterinario</th>
+                            <th class="text-nowrap">Fecha y hora</th>
+                            <th style="min-width: 340px;">Notas de evolución</th>
+                            <th class="text-nowrap">Constantes vitales</th>
+                            <th class="text-nowrap">Veterinario</th>
                         </tr>
                     </thead>
                     <tbody id="tbodyEvolucionesPantalla">
@@ -1292,12 +1333,9 @@ function conectarEventosPantallaEvoluciones() {
             await cargarMascotasYVeterinarios();
             if (mascotaSeleccionadaId) {
                 const filtro = document.getElementById("filtroMascotaAtencion");
-                const filtroTipo = document.getElementById("filtroTipoAtencion");
                 if (filtro) filtro.value = String(mascotaSeleccionadaId);
-                if (filtroTipo) filtroTipo.value = tipoAtencionFiltro;
                 await cargarAtencionesPorMascota(mascotaSeleccionadaId, {
-                    page: paginaActualAtenciones,
-                    tipo: tipoAtencionFiltro
+                    page: paginaActualAtenciones
                 });
             }
         });
@@ -1679,8 +1717,7 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
             if (filtroSelect) filtroSelect.value = String(mascotaId);
 
             await cargarAtencionesPorMascota(mascotaId, {
-                page: 0,
-                tipo: tipoAtencionFiltro
+                page: 0
             });
             await abrirPantallaEvoluciones(enCurso.id);
         };
@@ -1710,6 +1747,86 @@ async function verificarAtencionesEnCursoMascota(mascotaId) {
     }
 }
 
+function formatearOpcionMascotaAtencion(mascota) {
+    return `${mascota.nombre} (${mascota.especie || "—"})${
+        mascota.nombreClienteCompleto ? ` — ${mascota.nombreClienteCompleto}` : ""
+    }`;
+}
+
+function renderizarOpcionesFiltroMascotaAtencion(listaMascotas, valorActual = "") {
+    const selectFiltro = document.getElementById("filtroMascotaAtencion");
+    const ayuda = document.getElementById("ayudaFiltroMascotaAtencion");
+    if (!selectFiltro) return;
+
+    const consulta = (document.getElementById("buscarMascotaAtencion")?.value || "")
+        .trim()
+        .toLowerCase();
+
+    if (mascotasDisponibles.length === 0) {
+        selectFiltro.innerHTML = `<option value="">No hay mascotas disponibles</option>`;
+        if (ayuda) ayuda.textContent = "No hay mascotas registradas.";
+        return;
+    }
+
+    if (listaMascotas.length === 0) {
+        selectFiltro.innerHTML = `<option value="">Sin coincidencias para "${escaparHTML(consulta)}"</option>`;
+        if (ayuda) ayuda.textContent = "Probá con otro nombre, especie o dueño, o limpiá el filtro.";
+        return;
+    }
+
+    selectFiltro.innerHTML = `
+        <option value="">Seleccioná una mascota</option>
+        ${listaMascotas.map(m => `
+            <option value="${escaparHTML(m.id)}" ${String(m.id) === String(valorActual) ? "selected" : ""}>
+                ${escaparHTML(formatearOpcionMascotaAtencion(m))}
+            </option>
+        `).join("")}
+    `;
+
+    if (ayuda) {
+        ayuda.textContent = consulta
+            ? `${listaMascotas.length} coincidencia(s) de ${mascotasDisponibles.length} mascota(s).`
+            : `${mascotasDisponibles.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
+    }
+}
+
+function filtrarFiltroMascotaAtencion() {
+    const selectFiltro = document.getElementById("filtroMascotaAtencion");
+    const valorActual = selectFiltro?.value || String(mascotaSeleccionadaId || "");
+    const consulta = (document.getElementById("buscarMascotaAtencion")?.value || "")
+        .trim()
+        .toLowerCase();
+
+    if (!consulta) {
+        renderizarOpcionesFiltroMascotaAtencion(mascotasDisponibles, valorActual);
+        return;
+    }
+
+    const coincidencias = mascotasDisponibles.filter(m => {
+        const texto = [
+            m.nombre,
+            m.especie,
+            m.raza,
+            m.nombreClienteCompleto
+        ]
+            .join(" ")
+            .toLowerCase();
+
+        return texto.includes(consulta);
+    });
+
+    const mascotaActual = valorActual
+        ? mascotasDisponibles.find(m => String(m.id) === String(valorActual))
+        : null;
+
+    const listaFinal = mascotaActual &&
+        !coincidencias.some(m => String(m.id) === String(mascotaActual.id))
+        ? [mascotaActual, ...coincidencias]
+        : coincidencias;
+
+    renderizarOpcionesFiltroMascotaAtencion(listaFinal, valorActual);
+}
+
 async function cargarMascotasYVeterinarios() {
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
@@ -1731,14 +1848,12 @@ async function cargarMascotasYVeterinarios() {
 
         const opcionesMascotas = mascotasDisponibles.map(m => `
             <option value="${escaparHTML(m.id)}">
-                ${escaparHTML(m.nombre)} (${escaparHTML(m.especie || "—")})${
-                    m.nombreClienteCompleto ? ` — ${escaparHTML(m.nombreClienteCompleto)}` : ""
-                }
+                ${escaparHTML(formatearOpcionMascotaAtencion(m))}
             </option>
         `).join("");
 
         if (selectFiltro) {
-            selectFiltro.innerHTML = `<option value="">Seleccioná una mascota</option>${opcionesMascotas}`;
+            filtrarFiltroMascotaAtencion();
         }
 
         if (selectModalMascota) {
@@ -1750,7 +1865,7 @@ async function cargarMascotasYVeterinarios() {
                 <option value="">Seleccioná un veterinario</option>
                 ${veterinariosDisponibles.map(v => `
                     <option value="${escaparHTML(v.id)}">
-                        ${escaparHTML(v.nombre)} ${escaparHTML(v.apellido)}
+                        ${escaparHTML(formatearNombreCompletoVeterinario(v))}
                     </option>
                 `).join("")}
             `;
@@ -1761,8 +1876,7 @@ async function cargarMascotasYVeterinarios() {
                 selectFiltro.value = String(mascotaSeleccionadaId);
             }
             await cargarAtencionesPorMascota(mascotaSeleccionadaId, {
-                page: paginaActualAtenciones,
-                tipo: tipoAtencionFiltro
+                page: paginaActualAtenciones
             });
         }
     } catch (error) {
@@ -1790,11 +1904,7 @@ function renderizarAtenciones() {
         tabla.innerHTML = `
             <tr>
                 <td colspan="10" class="text-center text-secondary py-4">
-                    ${
-                        tipoAtencionFiltro
-                            ? "No hay atenciones de este tipo para la mascota seleccionada."
-                            : "Esta mascota todavía no tiene atenciones registradas."
-                    }
+                    Esta mascota todavía no tiene atenciones registradas.
                 </td>
             </tr>
         `;
@@ -1878,11 +1988,10 @@ function actualizarControlesPaginacion() {
 
 async function cargarAtencionesPorMascota(
     mascotaId,
-    { page = 0, tipo = tipoAtencionFiltro } = {}
+    { page = 0 } = {}
 ) {
     mascotaSeleccionadaId = mascotaId || "";
     paginaActualAtenciones = Math.max(0, Number(page) || 0);
-    tipoAtencionFiltro = tipo || "";
 
     actualizarEstadoBotonNuevaAtencion();
 
@@ -1908,9 +2017,7 @@ async function cargarAtencionesPorMascota(
 
     if (titulo) titulo.textContent = `Atenciones de ${mascota?.nombre || "la mascota"}`;
     if (subtitulo) {
-        subtitulo.textContent = tipoAtencionFiltro
-            ? `Filtrado por: ${formatearTipoAtencion(tipoAtencionFiltro)}`
-            : "Historial clínico completo";
+        subtitulo.textContent = "Historial clínico completo";
     }
 
     tabla.innerHTML = `
@@ -1927,9 +2034,6 @@ async function cargarAtencionesPorMascota(
             page: String(paginaActualAtenciones),
             size: String(TAMANO_PAGINA_ATENCIONES)
         });
-        if (tipoAtencionFiltro) {
-            params.set("tipoAtencion", tipoAtencionFiltro);
-        }
 
         const respuesta = await apiRequest(
             `/consultas-medicas/${encodeURIComponent(mascotaSeleccionadaId)}/buscar?${params.toString()}`
@@ -2050,8 +2154,7 @@ async function guardarAtencion(evento) {
         );
 
         await cargarAtencionesPorMascota(mascotaId, {
-            page: 0,
-            tipo: tipoAtencionFiltro
+            page: 0
         });
     } catch (error) {
         console.error("Error al guardar atención:", error);
@@ -2064,26 +2167,27 @@ async function guardarAtencion(evento) {
 function conectarEventosVistaPrincipal() {
     conectarEventosModalEstudios();
 
+    const inputBuscarMascota = document.getElementById("buscarMascotaAtencion");
     const selectFiltro = document.getElementById("filtroMascotaAtencion");
-    const selectFiltroTipo = document.getElementById("filtroTipoAtencion");
     const selectModalMascota = document.getElementById("atencionMascota");
     const selectTipo = document.getElementById("atencionTipo");
 
-    selectFiltro?.addEventListener("change", () => {
-        cargarAtencionesPorMascota(selectFiltro.value, {
-            page: 0,
-            tipo: selectFiltroTipo?.value || ""
-        });
+    inputBuscarMascota?.addEventListener("input", () => {
+        filtrarFiltroMascotaAtencion();
     });
 
-    selectFiltroTipo?.addEventListener("change", () => {
-        if (!mascotaSeleccionadaId) {
-            tipoAtencionFiltro = selectFiltroTipo.value || "";
-            return;
-        }
-        cargarAtencionesPorMascota(mascotaSeleccionadaId, {
-            page: 0,
-            tipo: selectFiltroTipo.value || ""
+    document.getElementById("btnLimpiarBusquedaMascotaAtencion")
+        ?.addEventListener("click", () => {
+            if (inputBuscarMascota) {
+                inputBuscarMascota.value = "";
+                inputBuscarMascota.focus();
+            }
+            filtrarFiltroMascotaAtencion();
+        });
+
+    selectFiltro?.addEventListener("change", () => {
+        cargarAtencionesPorMascota(selectFiltro.value, {
+            page: 0
         });
     });
 
@@ -2091,8 +2195,7 @@ function conectarEventosVistaPrincipal() {
         ?.addEventListener("click", () => {
             if (paginaActualAtenciones > 0 && mascotaSeleccionadaId) {
                 cargarAtencionesPorMascota(mascotaSeleccionadaId, {
-                    page: paginaActualAtenciones - 1,
-                    tipo: tipoAtencionFiltro
+                    page: paginaActualAtenciones - 1
                 });
             }
         });
@@ -2101,17 +2204,17 @@ function conectarEventosVistaPrincipal() {
         ?.addEventListener("click", () => {
             if (paginaActualAtenciones + 1 < totalPaginasAtenciones && mascotaSeleccionadaId) {
                 cargarAtencionesPorMascota(mascotaSeleccionadaId, {
-                    page: paginaActualAtenciones + 1,
-                    tipo: tipoAtencionFiltro
+                    page: paginaActualAtenciones + 1
                 });
             }
         });
 
     document.getElementById("btnLimpiarMascotaAtencion")
         ?.addEventListener("click", () => {
+            if (inputBuscarMascota) inputBuscarMascota.value = "";
             if (selectFiltro) selectFiltro.value = "";
-            if (selectFiltroTipo) selectFiltroTipo.value = "";
-            cargarAtencionesPorMascota("", { page: 0, tipo: "" });
+            filtrarFiltroMascotaAtencion();
+            cargarAtencionesPorMascota("", { page: 0 });
         });
 
     selectTipo?.addEventListener("change", () => {

@@ -62,6 +62,28 @@ function obtenerEstiloToast(tipo) {
     }
 }
 
+function esClienteActivo(cliente) {
+    const valor = cliente?.activo ?? cliente?.estado ?? cliente?.habilitado;
+    if (typeof valor === "boolean") return valor;
+    if (typeof valor === "string") {
+        const normalizado = valor.trim().toUpperCase();
+        if (normalizado === "FALSE" || normalizado === "INACTIVO" || normalizado === "DESHABILITADO") {
+            return false;
+        }
+        if (normalizado === "TRUE" || normalizado === "ACTIVO" || normalizado === "HABILITADO") {
+            return true;
+        }
+    }
+    return valor !== false;
+}
+
+function renderizarEstadoCliente(cliente) {
+    if (esClienteActivo(cliente)) {
+        return `<span class="badge text-bg-success">Activo</span>`;
+    }
+    return `<span class="badge text-bg-secondary">Inactivo</span>`;
+}
+
 export function mostrarClientes() {
     return `
         <div class="page-heading">
@@ -134,13 +156,14 @@ export function mostrarClientes() {
                             <th>Apellido</th>
                             <th>Teléfono</th>
                             <th>Dirección</th>
+                            <th>Estado</th>
                             <th class="text-end">Acciones</th>
                         </tr>
                     </thead>
 
                     <tbody id="tablaClientes">
                         <tr>
-                            <td colspan="5"
+                            <td colspan="6"
                                 class="text-center text-secondary py-4">
                                 Cargando clientes...
                             </td>
@@ -306,7 +329,7 @@ async function cargarClientes(pagina = paginaActualClientes) {
 
     tabla.innerHTML = `
         <tr>
-            <td colspan="5" class="text-center text-secondary py-4">
+            <td colspan="6" class="text-center text-secondary py-4">
                 <span class="spinner-border spinner-border-sm me-2"></span>
                 Buscando clientes...
             </td>
@@ -336,7 +359,7 @@ async function cargarClientes(pagina = paginaActualClientes) {
     } catch (error) {
         tabla.innerHTML = `
             <tr>
-                <td colspan="5" class="text-center text-danger py-4">
+                <td colspan="6" class="text-center text-danger py-4">
                     ${escaparHTML(error.message)}
                 </td>
             </tr>
@@ -429,7 +452,7 @@ function renderizarClientes() {
     if (clientes.length === 0) {
         tabla.innerHTML = `
             <tr>
-                <td colspan="5"
+                <td colspan="6"
                     class="text-center text-secondary py-4">
                     No se encontraron clientes con esos criterios.
                 </td>
@@ -444,6 +467,7 @@ function renderizarClientes() {
             <td>${escaparHTML(cliente.apellido)}</td>
             <td>${escaparHTML(cliente.telefono)}</td>
             <td>${escaparHTML(cliente.direccion)}</td>
+            <td>${renderizarEstadoCliente(cliente)}</td>
 
             <td class="text-end text-nowrap">
                 <button class="btn btn-sm btn-outline-primary me-1"

@@ -95,6 +95,27 @@ export function mostrarTurnos() {
                             <label for="mascotaTurno" class="form-label">
                                 Mascota
                             </label>
+                            <div class="input-group input-group-sm mb-1">
+                                <span class="input-group-text bg-white">
+                                    <i class="bi bi-search"></i>
+                                </span>
+                                <input
+                                    type="search"
+                                    class="form-control"
+                                    id="buscarMascotaTurno"
+                                    placeholder="Filtrar mascota o dueño..."
+                                    autocomplete="off"
+                                >
+                                <button
+                                    type="button"
+                                    class="btn btn-outline-secondary"
+                                    id="btnLimpiarBusquedaMascotaTurno"
+                                    title="Limpiar filtro de mascota"
+                                    aria-label="Limpiar filtro de mascota"
+                                >
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
                             <select
                                 class="form-select"
                                 id="mascotaTurno"
@@ -102,6 +123,9 @@ export function mostrarTurnos() {
                             >
                                 <option value="">Cargando mascotas...</option>
                             </select>
+                            <div class="form-text" id="ayudaMascotaTurno">
+                                Escribí para filtrar rápido o elegí en la lista.
+                            </div>
                         </div>
 
                         <div class="col-12 col-md-6 col-xl-3">
@@ -376,6 +400,7 @@ export function mostrarTurnos() {
 
 export async function inicializarTurnos() {
 
+    configurarFiltroMascotaTurno();
     configurarFormularioTurno();
     configurarActualizacionTurnos();
     configurarActualizacionEstado();
@@ -408,7 +433,7 @@ const tamanoPaginaHistorial = 10;
 async function cargarDatosIniciales() {
 
     const resultado = await Promise.allSettled([
-        apiRequest("/mascotas"),
+        apiRequest("/mascotas/buscar?page=0&size=200").catch(() => apiRequest("/mascotas")),
         apiRequest("/veterinarios"),
         apiRequest("/clientes/findAll"),
         apiRequest("/turnos/pendientes")
@@ -418,11 +443,15 @@ async function cargarDatosIniciales() {
     // MASCOTAS
     // ==========================================
 
-    if (
-        resultado[0].status === "fulfilled" &&
-        Array.isArray(resultado[0].value)
-    ) {
-        mascotasDisponibles = resultado[0].value;
+    const valorMascotas = resultado[0].status === "fulfilled" ? resultado[0].value : null;
+    const listaMascotas = Array.isArray(valorMascotas)
+        ? valorMascotas
+        : Array.isArray(valorMascotas?.content)
+            ? valorMascotas.content
+            : null;
+
+    if (resultado[0].status === "fulfilled" && listaMascotas) {
+        mascotasDisponibles = listaMascotas;
         cargarSelectMascotas();
 
     } else {
@@ -507,7 +536,7 @@ async function cargarDatosIniciales() {
 
 
 // ==========================================
-// SELECT DE MASCOTAS
+// SELECT Y BUSCADOR RÁPIDO DE MASCOTAS
 // ==========================================
 
 function obtenerTextoDuenoMascota(mascota) {
@@ -529,32 +558,110 @@ function obtenerTextoDuenoMascota(mascota) {
     return "";
 }
 
-function cargarSelectMascotas() {
+function formatearOpcionMascotaTurno(mascota) {
+    const partes = [
+        nombreMascota(mascota),
+        mascota.especie || "",
+        obtenerTextoDuenoMascota(mascota)
+    ].filter(Boolean);
 
+    return partes.join(" — ");
+}
+
+function renderizarOpcionesMascotasTurno(listaMascotas, idActual = "") {
     const select = document.getElementById("mascotaTurno");
+    const ayuda = document.getElementById("ayudaMascotaTurno");
+    if (!select) return;
+
+    const consulta = (document.getElementById("buscarMascotaTurno")?.value || "")
+        .trim()
+        .toLowerCase();
 
     if (mascotasDisponibles.length === 0) {
         select.innerHTML = `<option value="">No hay mascotas disponibles</option>`;
+        if (ayuda) ayuda.textContent = "No hay mascotas registradas.";
+        return;
+    }
+
+    if (listaMascotas.length === 0) {
+        select.innerHTML = `<option value="">Sin coincidencias para "${escaparHTML(consulta)}"</option>`;
+        if (ayuda) ayuda.textContent = "Probá con otro nombre o dueño, o limpiá el filtro.";
         return;
     }
 
     select.innerHTML = `
         <option value="">Seleccioná una mascota</option>
 
-        ${mascotasDisponibles.map(mascota => {
-            const partes = [
-                nombreMascota(mascota),
-                mascota.especie || "",
-                obtenerTextoDuenoMascota(mascota)
-            ].filter(Boolean);
-
+        ${listaMascotas.map(mascota => {
+            const idMascota = obtenerIdMascota(mascota);
+            const seleccionada = String(idMascota) === String(idActual) ? "selected" : "";
             return `
-                <option value="${obtenerIdMascota(mascota)}">
-                    ${escaparHTML(partes.join(" — "))}
+                <option value="${escaparHTML(idMascota)}" ${seleccionada}>
+                    ${escaparHTML(formatearOpcionMascotaTurno(mascota))}
                 </option>
             `;
         }).join("")}
     `;
+
+    if (ayuda) {
+        ayuda.textContent = consulta
+            ? `${listaMascotas.length} coincidencia(s) de ${mascotasDisponibles.length}.`
+            : `${mascotasDisponibles.length} mascota(s) disponible(s).`;
+    }
+}
+
+function cargarSelectMascotas() {
+    const select = document.getElementById("mascotaTurno");
+    const idActual = select?.value || "";
+    const consulta = (document.getElementById("buscarMascotaTurno")?.value || "")
+        .trim()
+        .toLowerCase();
+
+    if (!consulta) {
+        renderizarOpcionesMascotasTurno(mascotasDisponibles, idActual);
+        return;
+    }
+
+    const coincidencias = mascotasDisponibles.filter(mascota => {
+        const texto = [
+            nombreMascota(mascota),
+            mascota.especie,
+            mascota.raza,
+            obtenerTextoDuenoMascota(mascota)
+        ]
+            .join(" ")
+            .toLowerCase();
+
+        return texto.includes(consulta);
+    });
+
+    const mascotaActual = idActual
+        ? mascotasDisponibles.find(m => String(obtenerIdMascota(m)) === String(idActual))
+        : null;
+
+    const listaFinal = mascotaActual &&
+        !coincidencias.some(m => String(obtenerIdMascota(m)) === String(idActual))
+        ? [mascotaActual, ...coincidencias]
+        : coincidencias;
+
+    renderizarOpcionesMascotasTurno(listaFinal, idActual);
+}
+
+function configurarFiltroMascotaTurno() {
+    const inputBuscar = document.getElementById("buscarMascotaTurno");
+    const btnLimpiar = document.getElementById("btnLimpiarBusquedaMascotaTurno");
+
+    inputBuscar?.addEventListener("input", () => {
+        cargarSelectMascotas();
+    });
+
+    btnLimpiar?.addEventListener("click", () => {
+        if (inputBuscar) {
+            inputBuscar.value = "";
+            inputBuscar.focus();
+        }
+        cargarSelectMascotas();
+    });
 }
 
 
@@ -635,6 +742,7 @@ function configurarFormularioTurno() {
             mostrarMensajeTurnos("Turno registrado correctamente.", "success");
 
             formulario.reset();
+            cargarSelectMascotas();
             establecerFechaMinima();
 
             await cargarListaTurnos();
