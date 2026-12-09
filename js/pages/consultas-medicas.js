@@ -1279,13 +1279,13 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                     <td class="small text-secondary text-nowrap">${escaparHTML(signos)}</td>
                     <td class="text-nowrap">${escaparHTML(obtenerNombreVeterinario(ev))}</td>
                     <td class="text-end text-nowrap">
-                        <button type="button"
-                                class="btn btn-sm btn-outline-secondary"
-                                data-accion="editar-evolucion"
-                                data-id="${escaparHTML(ev.id)}"
-                                title="Editar evolución">
-                            <i class="bi bi-pencil me-1"></i>
-                            Editar
+                       <button type="button"
+                            class="btn btn-sm btn-outline-primary"
+                            data-accion="editar-evolucion"
+                            data-id="${escaparHTML(ev.id)}"
+                            title="Editar evolución"
+                            aria-label="Editar evolución">
+                            <i class="bi bi-pencil"></i>
                         </button>
                     </td>
                 </tr>

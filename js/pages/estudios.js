@@ -272,7 +272,7 @@ export function mostrarEstudios() {
 
                         <div class="modal-body">
 
-                            <div class="alert alert-light"
+                            <div class="bg-body-tertiary border rounded-3 px-3 py-2 small text-secondary mb-3"
                                  id="detalleResultadoGeneral">
                             </div>
 
@@ -521,7 +521,8 @@ function renderizarOpcionesMascotas(listaMascotas, valorActual = "") {
 
     if (ayuda) {
         ayuda.textContent = consultaActiva
-            ? `Mostrando ${listaMascotas.length} coincidencia(s) de ${mascotas.length} mascota(s).` : `${mascotas.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
+            ? `Mostrando ${listaMascotas.length} coincidencia(s) de ${mascotas.length} mascota(s).`
+            : `${mascotas.length} mascota(s) disponible(s). Escribí para filtrar rápido.`;
     }
 }
 
@@ -550,7 +551,6 @@ function filtrarSelectMascotas() {
         return texto.includes(consulta);
     });
 
-    // Conservamos la mascota ya seleccionada aunque no coincida con el texto actual
     const seleccionada = idActual
         ? mascotas.find(m => String(m.id) === String(idActual))
         : null;
@@ -754,7 +754,6 @@ function renderizarEstudios() {
         return;
     }
 
-    // Ordenar desde el más reciente.
     filtrados.sort((a, b) =>
         String(b.fechaSolicitud || "")
             .localeCompare(String(a.fechaSolicitud || ""))
@@ -784,7 +783,6 @@ function renderizarEstudios() {
 
         let acciones = "";
 
-        // ESTUDIO PENDIENTE
         if (estado === "PENDIENTE") {
 
             acciones = `
@@ -793,8 +791,7 @@ function renderizarEstudios() {
                     <button type="button"
                             class="btn btn-sm btn-success"
                             data-accion="completar"
-                            data-id="${escaparHTML(estudio.id)}"
-                            data-tipo="${escaparHTML(estudio.tipoEstudio || "")}">
+                            data-id="${escaparHTML(estudio.id)}">
 
                         <i class="bi bi-file-earmark-check me-1"></i>
                         Completar estudio
@@ -815,7 +812,6 @@ function renderizarEstudios() {
             `;
         }
 
-        // ESTUDIO REALIZADO
         else if (estado === "REALIZADO") {
 
             acciones = `
@@ -954,8 +950,7 @@ function manejarAccionesEstudios(evento) {
     if (botonCompletar) {
 
         abrirFormularioResultado(
-            Number(botonCompletar.dataset.id),
-            botonCompletar.dataset.tipo
+            Number(botonCompletar.dataset.id)
         );
 
         return;
@@ -995,7 +990,10 @@ function manejarAccionesEstudios(evento) {
 
 let estudioSeleccionadoId = null;
 
-function abrirFormularioResultado(id, tipo) {
+function abrirFormularioResultado(id) {
+
+    const estudio = estudios.find(item => Number(item.id) === Number(id));
+    if (!estudio) return;
 
     estudioSeleccionadoId = id;
 
@@ -1005,7 +1003,12 @@ function abrirFormularioResultado(id, tipo) {
         .replaceChildren();
 
     document.getElementById("tituloResultadoGeneral").textContent =
-        `Completar estudio: ${tipo}`;  document.getElementById("detalleResultadoGeneral").textContent = `Estudio #${id}. Ingresá el informe correspondiente.`;
+        `Completar estudio: ${estudio.tipoEstudio || "Estudio complementario"}`;
+
+    document.getElementById("detalleResultadoGeneral").innerHTML = `
+        <div>Solicitado: ${formatearFechaEstudio(estudio.fechaSolicitud)}</div>
+        <div class="mt-1">Ingresá el informe correspondiente.</div>
+    `;
 
     bootstrap.Modal
         .getOrCreateInstance(
@@ -1179,7 +1182,6 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
     document.getElementById("btnDescargarEstudio").href =
         construirUrlDescarga(url);
 
-    // PDF
     if (tipo === "application/pdf" || extension === "pdf") {
 
         const iframe = document.createElement("iframe");
@@ -1194,7 +1196,6 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
         contenedor.appendChild(iframe);
     }
 
-    // IMÁGENES
     else if (
         tipo.startsWith("image/") ||
         ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"]
@@ -1213,7 +1214,6 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
         contenedor.appendChild(imagen);
     }
 
-    // VIDEOS
     else if (
         tipo.startsWith("video/") ||
         ["mp4", "webm", "ogv", "m4v"].includes(extension)
@@ -1231,7 +1231,6 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
         contenedor.appendChild(video);
     }
 
-    // AUDIO
     else if (
         tipo.startsWith("audio/") ||
         ["mp3", "wav", "ogg", "m4a", "aac", "opus"].includes(extension)
@@ -1246,7 +1245,7 @@ function abrirVisorArchivo(url, nombre, tipoContenido = "") {
 
         contenedor.appendChild(audio);
     }
-// OTROS FORMATOS
+
     else {
 
         const mensaje = document.createElement("div");

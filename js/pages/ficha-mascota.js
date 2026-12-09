@@ -7,6 +7,8 @@ let mascotaActual = null;
 let seccionActual = "vacunas";
 let onMascotaActualizadaCallback = null;
 
+const TOAST_CONTAINER_ID = "toastContainerFlotante";
+
 const FORMATOS_IMAGEN_PERMITIDOS = [
     "image/jpeg",
     "image/png",
@@ -14,6 +16,60 @@ const FORMATOS_IMAGEN_PERMITIDOS = [
     "image/gif",
     "image/avif"
 ];
+
+function obtenerContenedorToast() {
+    let contenedor = document.getElementById(TOAST_CONTAINER_ID);
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = TOAST_CONTAINER_ID;
+        contenedor.setAttribute("aria-live", "polite");
+        contenedor.setAttribute("aria-atomic", "true");
+        contenedor.style.cssText = [
+            "position: fixed",
+            "top: 1.25rem",
+            "right: 1.25rem",
+            "z-index: 1095",
+            "display: flex",
+            "flex-direction: column",
+            "gap: 0.6rem",
+            "max-width: min(380px, calc(100vw - 2.5rem))",
+            "pointer-events: none"
+        ].join(";");
+        document.body.appendChild(contenedor);
+    }
+    return contenedor;
+}
+
+function obtenerEstiloToast(tipo) {
+    switch (tipo) {
+        case "danger":
+        case "error":
+            return {
+                borde: "#dc3545",
+                icono: "bi-exclamation-octagon-fill text-danger",
+                titulo: "Error"
+            };
+        case "warning":
+            return {
+                borde: "#ffc107",
+                icono: "bi-exclamation-triangle-fill text-warning",
+                titulo: "Atención"
+            };
+        case "info":
+            return {
+                borde: "#0dcaf0",
+                icono: "bi-info-circle-fill text-info",
+                titulo: "Información"
+            };
+        case "success":
+        default:
+            return {
+                borde: "#198754",
+                icono: "bi-check-circle-fill text-success",
+                titulo: "Listo"
+            };
+    }
+}
 
 function fechaActualLocal() {
     const ahora = new Date();
@@ -105,6 +161,7 @@ function renderizarAvatarMascota(mascota) {
         </div>
     `;
 }
+
 function formatearSexoFicha(sexo) {
     if (!sexo) return "No informado";
     const normalizado = String(sexo).toUpperCase();
@@ -208,6 +265,21 @@ function renderizarCabeceraMascota(mascota) {
         </div>
     `;
 }
+
+function sincronizarEstilosPestanasSanitarias(tipoActivo) {
+    document.querySelectorAll("#tabsSanitarios [data-seccion]").forEach(boton => {
+        const esActiva = boton.dataset.seccion === tipoActivo;
+        boton.classList.toggle("active", esActiva);
+        boton.classList.toggle("fw-bold", esActiva);
+        boton.classList.toggle("fw-semibold", !esActiva);
+        boton.classList.toggle("bg-white", esActiva);
+        boton.classList.toggle("text-primary", esActiva);
+        boton.classList.toggle("text-secondary", !esActiva);
+        boton.style.borderBottomWidth = esActiva ? "3px" : "1px";
+        boton.style.borderBottomColor = esActiva ? "var(--bs-primary)" : "";
+    });
+}
+
 export function mostrarFichaMascota(mascota) {
     return `
         <div class="page-heading">
@@ -225,23 +297,21 @@ export function mostrarFichaMascota(mascota) {
             </div>
         </div>
 
-        <div id="mensajeFichaMascota"></div>
-
-        <ul class="nav nav-tabs mb-3" id="tabsSanitarios">
+        <ul class="nav nav-tabs gap-2 mb-3 px-1" id="tabsSanitarios">
             <li class="nav-item">
-                <button class="nav-link active"
+                <button class="nav-link active fw-bold fs-6 px-3 py-2 bg-white text-primary"
                         type="button"
                         data-seccion="vacunas">
-                    <i class="bi bi-syringe me-1"></i>
+                    <i class="bi bi-syringe me-2"></i>
                     Vacunas
                 </button>
             </li>
 
             <li class="nav-item">
-                <button class="nav-link"
+                <button class="nav-link fw-semibold fs-6 px-3 py-2 text-secondary"
                         type="button"
                         data-seccion="desparasitaciones">
-                    <i class="bi bi-shield-check me-1"></i>
+                    <i class="bi bi-shield-check me-2"></i>
                     Desparasitaciones
                 </button>
             </li>
@@ -770,25 +840,64 @@ function formatearFecha(fecha) {
     return `${partes[2]}/${partes[1]}/${partes[0]}`;
 }
 
-// MENSAJES
+// MENSAJES TOAST FLOTANTES
 
-function mostrarMensajeFicha(mensaje, tipo = "success") {
-    const contenedor =
-        document.getElementById("mensajeFichaMascota");
+function mostrarMensajeFicha(mensaje, tipo = "success", duracionMs = 3500) {
+    const contenedor = obtenerContenedorToast();
+    const estilo = obtenerEstiloToast(tipo);
 
-    if (!contenedor) return;
+    const toast = document.createElement("div");
+    toast.setAttribute("role", "status");
+    toast.style.cssText = [
+        "pointer-events: auto",
+        "background: #ffffff",
+        "color: #212529",
+        `border-left: 4px solid ${estilo.borde}`,
+        "border-radius: 10px",
+        "box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14)",
+        "padding: 0.75rem 0.9rem",
+        "display: flex",
+        "align-items: flex-start",
+        "gap: 0.65rem",
+        "opacity: 0",
+        "transform: translateY(-8px)",
+        "transition: opacity 0.22s ease, transform 0.22s ease"
+    ].join(";");
 
-    contenedor.innerHTML = `
-        <div class="alert alert-${tipo} alert-dismissible fade show"
-             role="alert">
-            ${escaparHTML(mensaje)}
-
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar"></button>
+    toast.innerHTML = `
+        <i class="bi ${estilo.icono} fs-5 lh-1 mt-1"></i>
+        <div class="flex-grow-1 small">
+            <div class="fw-semibold">${escaparHTML(estilo.titulo)}</div>
+            <div>${escaparHTML(mensaje)}</div>
         </div>
+        <button type="button"
+                class="btn-close btn-sm ms-1"
+                aria-label="Cerrar"></button>
     `;
+
+    let temporizador = null;
+    let eliminado = false;
+
+    const cerrar = () => {
+        if (eliminado) return;
+        eliminado = true;
+        if (temporizador) clearTimeout(temporizador);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 220);
+    };
+
+    toast.querySelector(".btn-close")?.addEventListener("click", cerrar);
+    contenedor.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = "1";
+        toast.style.transform = "translateY(0)";
+    });
+
+    if (duracionMs > 0) {
+        temporizador = setTimeout(cerrar, duracionMs);
+    }
 }
 
 function mostrarErrorEditarVacuna(mensaje, tipo = "danger") {
@@ -1116,6 +1225,10 @@ function renderizarTabla(registros, tipo) {
         ? "Historial de vacunas"
         : "Historial de desparasitaciones";
 
+    const iconoTitulo = esVacuna
+        ? "bi-syringe text-primary"
+        : "bi-shield-check text-primary";
+
     const columnas = esVacuna
         ? ["Vacuna", "Aplicación", "Próxima dosis", "Veterinario", "Acciones"]
         : ["Producto utilizado", "Aplicación", "Próxima dosis", "Veterinario", "Acciones"];
@@ -1178,8 +1291,16 @@ function renderizarTabla(registros, tipo) {
 
     contenido.innerHTML = `
         <div class="page-heading">
-            <div>
-                <h2 class="h5 mb-1">${titulo}</h2>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle p-2 rounded-3">
+                    <i class="bi ${iconoTitulo} fs-6"></i>
+                </span>
+                <div>
+                    <h2 class="h4 fw-bold mb-0">${titulo}</h2>
+                    <small class="text-secondary">
+                        ${registros.length} ${registros.length === 1 ? "registro" : "registros"}
+                    </small>
+                </div>
             </div>
 
             <button class="btn btn-success"
@@ -1259,13 +1380,7 @@ function obtenerNombreVeterinario(id) {
 
 async function cargarHistorial(tipo) {
     seccionActual = tipo;
-
-    document.querySelectorAll("[data-seccion]").forEach(boton => {
-        boton.classList.toggle(
-            "active",
-            boton.dataset.seccion === tipo
-        );
-    });
+    sincronizarEstilosPestanasSanitarias(tipo);
 
     const contenido =
         document.getElementById("contenidoHistorialMascota");
@@ -1464,6 +1579,7 @@ export function inicializarFichaMascota(
 ) {
     mascotaActual = mascota;
     onMascotaActualizadaCallback = onMascotaActualizada;
+    sincronizarEstilosPestanasSanitarias("vacunas");
 
     document.getElementById("btnVolverMascotas")
         .addEventListener("click", volverAListado);
