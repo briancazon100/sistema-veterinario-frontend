@@ -20,6 +20,7 @@ let atencionEditandoTipo = null;
 // Estado de la pantalla dedicada de evoluciones
 let atencionActivaEvoluciones = null;
 let evolucionesActivas = [];
+let evolucionEditando = null;
 let confirmacionFallecidoPendiente = false;
 
 // Estado del modal de estudios por atención
@@ -190,10 +191,16 @@ function articuloTipoAtencion(tipo) {
     return "una";
 }
 
-function obtenerFechaHoraLocalInput() {
-    const ahora = new Date();
-    ahora.setMinutes(ahora.getMinutes() - ahora.getTimezoneOffset());
-    return ahora.toISOString().slice(0, 16);
+function obtenerFechaHoraLocalInput(valorFechaHora = null) {
+    const base = valorFechaHora ? new Date(valorFechaHora) : new Date();
+    if (Number.isNaN(base.getTime())) {
+        const ahora = new Date();
+        ahora.setMinutes(ahora.getMinutes() - ahora.getTimezoneOffset());
+        return ahora.toISOString().slice(0, 16);
+    }
+    const local = new Date(base);
+    local.setMinutes(local.getMinutes() - local.getTimezoneOffset());
+    return local.toISOString().slice(0, 16);
 }
 
 function normalizarLocalDateTime(valorInput) {
@@ -375,6 +382,7 @@ function limpiarSeleccionPorFallecimiento() {
     atencionEditandoTipo = null;
     atencionActivaEvoluciones = null;
     evolucionesActivas = [];
+    evolucionEditando = null;
     confirmacionFallecidoPendiente = false;
     atencionActivaEstudios = null;
     estudiosAtencionActuales = [];
@@ -1228,13 +1236,36 @@ function renderizarVistaPrincipalAtenciones() {
 // PANTALLA DEDICADA: EVOLUCIONES DE UNA ATENCIÓN
 // ============================================================================
 
+function abrirModalEditarEvolucion(evolucionId) {
+    const ev = evolucionesActivas.find(item => String(item.id) === String(evolucionId));
+    if (!ev) return;
+
+    evolucionEditando = { ...ev };
+
+    const fechaInput = document.getElementById("editarEvolucionFechaHora");
+    const pesoInput = document.getElementById("editarEvolucionPeso");
+    const tempInput = document.getElementById("editarEvolucionTemperatura");
+    const fcInput = document.getElementById("editarEvolucionFC");
+    const notasInput = document.getElementById("editarEvolucionNotas");
+
+    if (fechaInput) fechaInput.value = obtenerFechaHoraLocalInput(ev.fechaHora);
+    if (pesoInput) pesoInput.value = ev.peso != null ? ev.peso : "";
+    if (tempInput) tempInput.value = ev.temperatura != null ? ev.temperatura : "";
+    if (fcInput) fcInput.value = ev.frecuenciaCardiaca != null ? ev.frecuenciaCardiaca : "";
+    if (notasInput) notasInput.value = ev.notasEvolucion || "";
+
+    bootstrap.Modal
+        .getOrCreateInstance(document.getElementById("modalEditarEvolucion"))
+        .show();
+}
+
 function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
     const estaCerrada = esAtencionCerrada(atencion);
 
     const filasEvoluciones = evoluciones.length === 0
         ? `
             <tr>
-                <td colspan="4" class="text-center text-secondary py-4">
+                <td colspan="5" class="text-center text-secondary py-4">
                     Todavía no hay evoluciones registradas para esta atención.
                 </td>
             </tr>
@@ -1247,6 +1278,16 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
                     <td class="text-break" style="min-width: 340px;">${escaparHTML(ev.notasEvolucion || "—")}</td>
                     <td class="small text-secondary text-nowrap">${escaparHTML(signos)}</td>
                     <td class="text-nowrap">${escaparHTML(obtenerNombreVeterinario(ev))}</td>
+                    <td class="text-end text-nowrap">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-accion="editar-evolucion"
+                                data-id="${escaparHTML(ev.id)}"
+                                title="Editar evolución">
+                            <i class="bi bi-pencil me-1"></i>
+                            Editar
+                        </button>
+                    </td>
                 </tr>
             `;
         }).join("");
@@ -1348,19 +1389,111 @@ function renderizarPantallaEvoluciones(atencion, evoluciones = []) {
             </div>
 
             <div class="table-responsive" style="-webkit-overflow-scrolling: touch;">
-                <table class="table table-hover align-middle mb-0" style="min-width: 780px;">
+                <table class="table table-hover align-middle mb-0" style="min-width: 860px;">
                     <thead class="table-light">
                         <tr>
                             <th class="text-nowrap">Fecha y hora</th>
                             <th style="min-width: 340px;">Notas de evolución</th>
                             <th class="text-nowrap">Constantes vitales</th>
                             <th class="text-nowrap">Veterinario</th>
+                            <th class="text-end text-nowrap">Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="tbodyEvolucionesPantalla">
                         ${filasEvoluciones}
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- MODAL: EDITAR EVOLUCIÓN CLÍNICA -->
+        <div class="modal fade"
+             id="modalEditarEvolucion"
+             tabindex="-1"
+             aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Editar evolución clínica</h5>
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Cerrar"></button>
+                    </div>
+
+                    <form id="formEditarEvolucion">
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label for="editarEvolucionFechaHora" class="form-label">
+                                    Fecha y hora *
+                                </label>
+                                <input type="datetime-local"
+                                       id="editarEvolucionFechaHora"
+                                       class="form-control"
+                                       required>
+                            </div>
+
+                            <div class="row g-3">
+                                <div class="col-4">
+                                    <label for="editarEvolucionPeso" class="form-label">
+                                        Peso (kg)
+                                    </label>
+                                    <input type="number"
+                                           step="0.01"
+                                           min="0"
+                                           id="editarEvolucionPeso"
+                                           class="form-control">
+                                </div>
+
+                                <div class="col-4">
+                                    <label for="editarEvolucionTemperatura" class="form-label">
+                                        Temp. (°C)
+                                    </label>
+                                    <input type="number"
+                                           step="0.1"
+                                           min="30"
+                                           max="45"
+                                           id="editarEvolucionTemperatura"
+                                           class="form-control">
+                                </div>
+
+                                <div class="col-4">
+                                    <label for="editarEvolucionFC" class="form-label">
+                                        FC (lpm)
+                                    </label>
+                                    <input type="number"
+                                           step="1"
+                                           min="0"
+                                           id="editarEvolucionFC"
+                                           class="form-control">
+                                </div>
+                            </div>
+
+                            <div class="mt-3">
+                                <label for="editarEvolucionNotas" class="form-label">
+                                    Notas de evolución *
+                                </label>
+                                <textarea id="editarEvolucionNotas"
+                                          class="form-control"
+                                          rows="4"
+                                          required></textarea>
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button"
+                                    class="btn btn-light"
+                                    data-bs-dismiss="modal">
+                                Cancelar
+                            </button>
+                            <button type="submit"
+                                    id="btnGuardarEdicionEvolucion"
+                                    class="btn btn-primary">
+                                Guardar cambios
+                            </button>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
 
@@ -1592,6 +1725,7 @@ async function abrirPantallaEvoluciones(atencionId) {
 
     atencionActivaEvoluciones = { ...atencion };
     evolucionesActivas = [];
+    evolucionEditando = null;
     confirmacionFallecidoPendiente = false;
 
     const appContent = document.getElementById("app-content");
@@ -1604,7 +1738,7 @@ async function abrirPantallaEvoluciones(atencionId) {
     if (tbody) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="4" class="text-center text-secondary py-4">
+                <td colspan="5" class="text-center text-secondary py-4">
                     <span class="spinner-border spinner-border-sm me-2"></span>
                     Cargando evoluciones...
                 </td>
@@ -1634,12 +1768,67 @@ async function abrirPantallaEvoluciones(atencionId) {
 function conectarEventosPantallaEvoluciones() {
     conectarEventosModalEstudios();
 
+    document.getElementById("tbodyEvolucionesPantalla")
+        ?.addEventListener("click", evento => {
+            const boton = evento.target.closest("button[data-accion='editar-evolucion']");
+            if (!boton) return;
+            abrirModalEditarEvolucion(boton.dataset.id);
+        });
+
+    document.getElementById("formEditarEvolucion")
+        ?.addEventListener("submit", async evento => {
+            evento.preventDefault();
+            if (!evolucionEditando || !atencionActivaEvoluciones) return;
+
+            const fechaHoraRaw = document.getElementById("editarEvolucionFechaHora").value;
+            const notasEvolucion = document.getElementById("editarEvolucionNotas").value.trim();
+
+            if (!fechaHoraRaw || !notasEvolucion) return;
+
+            const pesoRaw = document.getElementById("editarEvolucionPeso").value;
+            const tempRaw = document.getElementById("editarEvolucionTemperatura").value;
+            const fcRaw = document.getElementById("editarEvolucionFC").value;
+
+            const btn = document.getElementById("btnGuardarEdicionEvolucion");
+            btn.disabled = true;
+
+            try {
+                await apiRequest(
+                    `/evolucion/${encodeURIComponent(evolucionEditando.id)}/editar`,
+                    {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                            fechaHora: normalizarLocalDateTime(fechaHoraRaw),
+                            peso: pesoRaw !== "" ? Number(pesoRaw) : null,
+                            temperatura: tempRaw !== "" ? Number(tempRaw) : null,
+                            frecuenciaCardiaca: fcRaw !== "" ? Number(fcRaw) : null,
+                            notasEvolucion
+                        })
+                    }
+                );
+
+                bootstrap.Modal
+                    .getOrCreateInstance(document.getElementById("modalEditarEvolucion"))
+                    .hide();
+
+                evolucionEditando = null;
+                mostrarMensaje("Evolución actualizada correctamente.", "success");
+                await abrirPantallaEvoluciones(atencionActivaEvoluciones.id);
+            } catch (error) {
+                console.error("Error al editar evolución:", error);
+                mostrarMensaje(error.message || "No se pudo actualizar la evolución.", "danger");
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
     document.getElementById("btnVolverAAtenciones")
         ?.addEventListener("click", async () => {
             const limpiarPorFallecido = debeLimpiarPorFallecimiento();
 
             atencionActivaEvoluciones = null;
             evolucionesActivas = [];
+            evolucionEditando = null;
             confirmacionFallecidoPendiente = false;
 
             const appContent = document.getElementById("app-content");
@@ -2728,6 +2917,7 @@ function conectarEventosVistaPrincipal() {
 export function inicializarConsultasMedicas() {
     atencionActivaEvoluciones = null;
     evolucionesActivas = [];
+    evolucionEditando = null;
     confirmacionFallecidoPendiente = false;
     atencionEditandoTipo = null;
     atencionActivaEstudios = null;
