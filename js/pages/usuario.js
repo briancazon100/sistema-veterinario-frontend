@@ -1,6 +1,7 @@
 import { apiRequest, escaparHTML } from "../api.js";
 
 let usuarioActual = null;
+let usuariosAuditoriaCache = [];
 let paginaAuditoria = 0;
 const TAMANO_PAGINA_AUDITORIA = 10;
 let totalPaginasAuditoria = 0;
@@ -238,15 +239,11 @@ export function mostrarUsuario() {
                     <form id="formFiltroAuditoria" class="row g-3 align-items-end mb-4">
                         <div class="col-12 col-md-4">
                             <label for="filtroUsuarioIdAuditoria" class="form-label">
-                                ID de usuario
+                                Usuario
                             </label>
-                            <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                class="form-control"
-                                id="filtroUsuarioIdAuditoria"
-                                placeholder="Ej: 1">
+                            <select class="form-select" id="filtroUsuarioIdAuditoria">
+                                <option value="">Todos los usuarios</option>
+                            </select>
                         </div>
 
                         <div class="col-12 col-md-4">
@@ -275,7 +272,7 @@ export function mostrarUsuario() {
                             <thead class="table-light">
                                 <tr>
                                     <th>Fecha y hora</th>
-                                    <th>Usuario ID</th>
+                                    <th>Usuario</th>
                                     <th>Acción</th>
                                     <th>Entidad</th>
                                     <th>Descripción</th>
@@ -411,6 +408,7 @@ export function mostrarUsuario() {
 // ==========================================
 
 export async function inicializarUsuario(volver) {
+    usuariosAuditoriaCache = [];
     paginaAuditoria = 0;
     totalPaginasAuditoria = 0;
 
@@ -428,9 +426,9 @@ export async function inicializarUsuario(volver) {
 
     document.getElementById("btnLimpiarFiltrosAuditoria")
         ?.addEventListener("click", () => {
-            const inputUsuario = document.getElementById("filtroUsuarioIdAuditoria");
+            const selectUsuario = document.getElementById("filtroUsuarioIdAuditoria");
             const inputFecha = document.getElementById("filtroFechaAuditoria");
-            if (inputUsuario) inputUsuario.value = "";
+            if (selectUsuario) selectUsuario.value = "";
             if (inputFecha) inputFecha.value = "";
             cargarAuditoria(0);
         });
@@ -502,6 +500,37 @@ function formatearFechaHoraAuditoria(valor) {
         minute: "2-digit",
         second: "2-digit"
     });
+}
+
+function poblarSelectorUsuariosAuditoria(usuarios) {
+    const select = document.getElementById("filtroUsuarioIdAuditoria");
+    if (!select) return;
+
+    const seleccionPrevia = select.value;
+    usuariosAuditoriaCache = Array.isArray(usuarios) ? usuarios : [];
+
+    const opciones = usuariosAuditoriaCache
+        .filter(u => u?.id != null)
+        .map(u => {
+            const label = `${u.username || "Usuario"} (${formatearRol(u.rol)})`;
+            return `<option value="${escaparHTML(u.id)}">${escaparHTML(label)}</option>`;
+        })
+        .join("");
+
+    select.innerHTML = `<option value="">Todos los usuarios</option>${opciones}`;
+
+    if (seleccionPrevia && usuariosAuditoriaCache.some(u => String(u.id) === String(seleccionPrevia))) {
+        select.value = seleccionPrevia;
+    }
+}
+
+function formatearUsuarioAuditoria(usuarioId) {
+    if (usuarioId == null) return "—";
+    const encontrado = usuariosAuditoriaCache.find(u => Number(u.id) === Number(usuarioId));
+    if (encontrado?.username) {
+        return `${encontrado.username} (#${usuarioId})`;
+    }
+    return `#${usuarioId}`;
 }
 
 function mostrarMensajePerfil(mensaje, tipo = "success", duracionMs = 3500) {
@@ -636,10 +665,8 @@ async function cargarPerfil() {
         }
 
         if (esAdmin) {
-            await Promise.all([
-                cargarUsuariosActivos(),
-                cargarAuditoria(0)
-            ]);
+            await cargarUsuariosActivos();
+            await cargarAuditoria(0);
         }
     } catch (error) {
         console.error("Error al cargar el perfil:", error);
@@ -681,6 +708,7 @@ async function cargarUsuariosActivos() {
         }
 
         const usuarios = respuesta.filter(u => u?.estado !== false);
+        poblarSelectorUsuariosAuditoria(usuarios);
 
         if (usuarios.length === 0) {
             tabla.innerHTML = `
@@ -752,11 +780,6 @@ async function cargarAuditoria(page = 0) {
     const usuarioIdRaw = document.getElementById("filtroUsuarioIdAuditoria")?.value?.trim() || "";
     const fechaRaw = document.getElementById("filtroFechaAuditoria")?.value?.trim() || "";
 
-    if (usuarioIdRaw && (!/^\d+$/.test(usuarioIdRaw) || Number(usuarioIdRaw) <= 0)) {
-        mostrarMensajePerfil("Ingresá un ID de usuario válido.", "warning");
-        return;
-    }
-
     tabla.innerHTML = `
         <tr>
             <td colspan="5" class="text-center py-4 text-secondary">
@@ -796,7 +819,7 @@ async function cargarAuditoria(page = 0) {
             tabla.innerHTML = registros.map(item => `
                 <tr>
                     <td class="text-nowrap">${formatearFechaHoraAuditoria(item.fechaHora)}</td>
-                    <td><span class="badge text-bg-light border">#${escaparHTML(item.usuario_id ?? "—")}</span></td>
+                    <td><span class="badge text-bg-light border">${escaparHTML(formatearUsuarioAuditoria(item.usuario_id))}</span></td>
                     <td><span class="badge text-bg-secondary">${escaparHTML(item.accion || "—")}</span></td>
                     <td>${escaparHTML(item.entidad || "—")}</td>
                     <td class="text-break">${escaparHTML(item.descripcion || "—")}</td>
