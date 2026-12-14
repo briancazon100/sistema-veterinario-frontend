@@ -1,6 +1,9 @@
 import { apiRequest, escaparHTML } from "../api.js";
 
 let usuarioActual = null;
+let paginaAuditoria = 0;
+const TAMANO_PAGINA_AUDITORIA = 10;
+let totalPaginasAuditoria = 0;
 
 const TOAST_CONTAINER_ID = "toastContainerFlotante";
 
@@ -88,7 +91,6 @@ export function configurarToggleContrasena(inputId, botonId) {
         aplicarEstado();
     });
 
-    // Si el formulario o modal se resetea, volvemos a ocultar la contraseña
     input.form?.addEventListener("reset", () => {
         visible = false;
         aplicarEstado();
@@ -173,7 +175,7 @@ export function mostrarUsuario() {
         </div>
 
         <!-- USUARIOS ACTIVOS (SOLO ROLE_ADMIN) -->
-        <section id="panelUsuariosAdmin" hidden>
+        <section id="panelUsuariosAdmin" class="mb-4" hidden>
             <div class="content-card">
                 <div class="content-card-header d-flex justify-content-between align-items-center">
                     <h2 class="h5 mb-0">
@@ -209,6 +211,98 @@ export function mostrarUsuario() {
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- AUDITORÍA DEL SISTEMA (SOLO ROLE_ADMIN) -->
+        <section id="panelAuditoriaAdmin" hidden>
+            <div class="content-card">
+                <div class="content-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="h5 mb-0">
+                        <i class="bi bi-journal-text me-2"></i>
+                        Auditoría
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary btn-sm"
+                        id="btnLimpiarFiltrosAuditoria">
+                        <i class="bi bi-eraser me-1"></i>
+                        Limpiar filtros
+                    </button>
+                </div>
+
+                <div class="content-card-body">
+                    <form id="formFiltroAuditoria" class="row g-3 align-items-end mb-4">
+                        <div class="col-12 col-md-4">
+                            <label for="filtroUsuarioIdAuditoria" class="form-label">
+                                ID de usuario
+                            </label>
+                            <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                class="form-control"
+                                id="filtroUsuarioIdAuditoria"
+                                placeholder="Ej: 1">
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label for="filtroFechaAuditoria" class="form-label">
+                                Fecha
+                            </label>
+                            <input
+                                type="date"
+                                class="form-control"
+                                id="filtroFechaAuditoria">
+                        </div>
+
+                        <div class="col-12 col-md-4 d-flex gap-2">
+                            <button
+                                type="submit"
+                                class="btn btn-primary flex-grow-1"
+                                id="btnBuscarAuditoria">
+                                <i class="bi bi-search me-1"></i>
+                                Buscar
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Fecha y hora</th>
+                                    <th>Usuario ID</th>
+                                    <th>Acción</th>
+                                    <th>Entidad</th>
+                                    <th>Descripción</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="tablaAuditoria">
+                                <tr>
+                                    <td colspan="5" class="text-center text-secondary py-4">
+                                        <span class="spinner-border spinner-border-sm me-2"></span>
+                                        Cargando registros de auditoría...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" id="paginacionAuditoria">
+                        <small class="text-secondary" id="infoPaginaAuditoria"></small>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" id="btnPaginaAnteriorAuditoria" disabled>
+                                <i class="bi bi-chevron-left"></i> Anterior
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="btnPaginaSiguienteAuditoria" disabled>
+                                Siguiente <i class="bi bi-chevron-right"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -317,11 +411,43 @@ export function mostrarUsuario() {
 // ==========================================
 
 export async function inicializarUsuario(volver) {
+    paginaAuditoria = 0;
+    totalPaginasAuditoria = 0;
+
     document.getElementById("btnVolverUsuario")
         ?.addEventListener("click", volver);
 
     document.getElementById("btnActualizarUsuarios")
         ?.addEventListener("click", cargarUsuariosActivos);
+
+    document.getElementById("formFiltroAuditoria")
+        ?.addEventListener("submit", evento => {
+            evento.preventDefault();
+            cargarAuditoria(0);
+        });
+
+    document.getElementById("btnLimpiarFiltrosAuditoria")
+        ?.addEventListener("click", () => {
+            const inputUsuario = document.getElementById("filtroUsuarioIdAuditoria");
+            const inputFecha = document.getElementById("filtroFechaAuditoria");
+            if (inputUsuario) inputUsuario.value = "";
+            if (inputFecha) inputFecha.value = "";
+            cargarAuditoria(0);
+        });
+
+    document.getElementById("btnPaginaAnteriorAuditoria")
+        ?.addEventListener("click", () => {
+            if (paginaAuditoria > 0) {
+                cargarAuditoria(paginaAuditoria - 1);
+            }
+        });
+
+    document.getElementById("btnPaginaSiguienteAuditoria")
+        ?.addEventListener("click", () => {
+            if (paginaAuditoria + 1 < totalPaginasAuditoria) {
+                cargarAuditoria(paginaAuditoria + 1);
+            }
+        });
 
     document.getElementById("btnAbrirCambiarContrasena")
         ?.addEventListener("click", () => {
@@ -360,6 +486,22 @@ function formatearRol(rol) {
 
 function esAdministrador(rol) {
     return obtenerNombreRol(rol).toUpperCase() === "ROLE_ADMIN";
+}
+
+function formatearFechaHoraAuditoria(valor) {
+    if (!valor) return "—";
+    const fecha = new Date(valor);
+    if (Number.isNaN(fecha.getTime())) {
+        return escaparHTML(String(valor));
+    }
+    return fecha.toLocaleString("es-AR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+    });
 }
 
 function mostrarMensajePerfil(mensaje, tipo = "success", duracionMs = 3500) {
@@ -428,10 +570,12 @@ function mostrarMensajePerfil(mensaje, tipo = "success", duracionMs = 3500) {
 async function cargarPerfil() {
     const contenedor = document.getElementById("datosPerfilUsuario");
     const panelAdmin = document.getElementById("panelUsuariosAdmin");
+    const panelAuditoria = document.getElementById("panelAuditoriaAdmin");
     const btnCambiar = document.getElementById("btnAbrirCambiarContrasena");
 
     usuarioActual = null;
     if (panelAdmin) panelAdmin.hidden = true;
+    if (panelAuditoria) panelAuditoria.hidden = true;
     if (btnCambiar) btnCambiar.disabled = true;
 
     contenedor.innerHTML = `
@@ -487,9 +631,15 @@ async function cargarPerfil() {
         if (panelAdmin) {
             panelAdmin.hidden = !esAdmin;
         }
+        if (panelAuditoria) {
+            panelAuditoria.hidden = !esAdmin;
+        }
 
         if (esAdmin) {
-            await cargarUsuariosActivos();
+            await Promise.all([
+                cargarUsuariosActivos(),
+                cargarAuditoria(0)
+            ]);
         }
     } catch (error) {
         console.error("Error al cargar el perfil:", error);
@@ -581,6 +731,104 @@ async function cargarUsuariosActivos() {
                 </td>
             </tr>
         `;
+    }
+}
+
+
+// ==========================================
+// AUDITORÍA (SOLO ADMIN)
+// ==========================================
+
+async function cargarAuditoria(page = 0) {
+    const tabla = document.getElementById("tablaAuditoria");
+    const infoPagina = document.getElementById("infoPaginaAuditoria");
+    const btnAnterior = document.getElementById("btnPaginaAnteriorAuditoria");
+    const btnSiguiente = document.getElementById("btnPaginaSiguienteAuditoria");
+
+    if (!tabla || !usuarioActual || !esAdministrador(usuarioActual.rol)) {
+        return;
+    }
+
+    const usuarioIdRaw = document.getElementById("filtroUsuarioIdAuditoria")?.value?.trim() || "";
+    const fechaRaw = document.getElementById("filtroFechaAuditoria")?.value?.trim() || "";
+
+    if (usuarioIdRaw && (!/^\d+$/.test(usuarioIdRaw) || Number(usuarioIdRaw) <= 0)) {
+        mostrarMensajePerfil("Ingresá un ID de usuario válido.", "warning");
+        return;
+    }
+
+    tabla.innerHTML = `
+        <tr>
+            <td colspan="5" class="text-center py-4 text-secondary">
+                <span class="spinner-border spinner-border-sm me-2"></span>
+                Cargando registros de auditoría...
+            </td>
+        </tr>
+    `;
+
+    if (btnAnterior) btnAnterior.disabled = true;
+    if (btnSiguiente) btnSiguiente.disabled = true;
+
+    const params = new URLSearchParams();
+    if (usuarioIdRaw) params.set("usuarioId", usuarioIdRaw);
+    if (fechaRaw) params.set("fecha", fechaRaw);
+    params.set("page", String(page));
+    params.set("size", String(TAMANO_PAGINA_AUDITORIA));
+    params.set("sort", "fechaHora,desc");
+
+    try {
+        const respuesta = await apiRequest(`/auditoria/busqueda?${params.toString()}`);
+        const registros = Array.isArray(respuesta?.content) ? respuesta.content : [];
+
+        paginaAuditoria = typeof respuesta?.number === "number" ? respuesta.number : page;
+        totalPaginasAuditoria = typeof respuesta?.totalPages === "number" ? respuesta.totalPages : 0;
+        const totalElementos = typeof respuesta?.totalElements === "number" ? respuesta.totalElements : registros.length;
+
+        if (registros.length === 0) {
+            tabla.innerHTML = `
+                <tr>
+                    <td colspan="5" class="text-center text-secondary py-4">
+                        No se encontraron registros de auditoría con los filtros seleccionados.
+                    </td>
+                </tr>
+            `;
+        } else {
+            tabla.innerHTML = registros.map(item => `
+                <tr>
+                    <td class="text-nowrap">${formatearFechaHoraAuditoria(item.fechaHora)}</td>
+                    <td><span class="badge text-bg-light border">#${escaparHTML(item.usuario_id ?? "—")}</span></td>
+                    <td><span class="badge text-bg-secondary">${escaparHTML(item.accion || "—")}</span></td>
+                    <td>${escaparHTML(item.entidad || "—")}</td>
+                    <td class="text-break">${escaparHTML(item.descripcion || "—")}</td>
+                </tr>
+            `).join("");
+        }
+
+        if (infoPagina) {
+            const paginaVisible = totalPaginasAuditoria > 0 ? paginaAuditoria + 1 : 0;
+            infoPagina.textContent = `Página ${paginaVisible} de ${totalPaginasAuditoria} (${totalElementos} registro${totalElementos === 1 ? "" : "s"})`;
+        }
+
+        if (btnAnterior) {
+            btnAnterior.disabled = paginaAuditoria <= 0;
+        }
+        if (btnSiguiente) {
+            btnSiguiente.disabled = paginaAuditoria + 1 >= totalPaginasAuditoria;
+        }
+    } catch (error) {
+        console.error("Error al cargar auditoría:", error);
+
+        tabla.innerHTML = `
+            <tr>
+                <td colspan="5" class="text-center text-danger py-4">
+                    ${escaparHTML(error.message || "No se pudieron cargar los registros de auditoría.")}
+                </td>
+            </tr>
+        `;
+
+        if (infoPagina) {
+            infoPagina.textContent = "";
+        }
     }
 }
 
