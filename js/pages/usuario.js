@@ -527,10 +527,7 @@ function poblarSelectorUsuariosAuditoria(usuarios) {
 function formatearUsuarioAuditoria(usuarioId) {
     if (usuarioId == null) return "—";
     const encontrado = usuariosAuditoriaCache.find(u => Number(u.id) === Number(usuarioId));
-    if (encontrado?.username) {
-        return `${encontrado.username} (#${usuarioId})`;
-    }
-    return `#${usuarioId}`;
+    return encontrado?.username || "—";
 }
 
 function mostrarMensajePerfil(mensaje, tipo = "success", duracionMs = 3500) {
@@ -702,12 +699,19 @@ async function cargarUsuariosActivos() {
 
     try {
         const respuesta = await apiRequest("/auth/listarActivos");
+        const listaBruta = Array.isArray(respuesta)
+            ? respuesta
+            : Array.isArray(respuesta?.content)
+                ? respuesta.content
+                : Array.isArray(respuesta?.usuarios)
+                    ? respuesta.usuarios
+                    : null;
 
-        if (!Array.isArray(respuesta)) {
+        if (!listaBruta) {
             throw new Error("La API no devolvió una lista válida de usuarios.");
         }
 
-        const usuarios = respuesta.filter(u => u?.estado !== false);
+        const usuarios = listaBruta.filter(u => u && u.estado !== false);
         poblarSelectorUsuariosAuditoria(usuarios);
 
         if (usuarios.length === 0) {
