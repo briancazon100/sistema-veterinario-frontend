@@ -155,7 +155,7 @@ export function mostrarTurnos() {
                             >
                         </div>
 
-                        <div class="col-12 d-flex justify-content-end">
+                        <div class="col-12 d-flex justify-content-end gap-2">
                             <button
                             type="button"
                             class="btn btn-outline-secondary"
@@ -312,6 +312,114 @@ export function mostrarTurnos() {
             </div>
         </div>
 
+        <!-- VENTANA PARA EDITAR TURNO PENDIENTE -->
+        <div class="turno-modal-overlay" id="modalEditarTurno" aria-hidden="true">
+
+            <div class="turno-modal-dialog" role="dialog" aria-modal="true"
+                 aria-labelledby="tituloModalEditarTurno">
+
+                <div class="turno-modal-header">
+                    <div>
+                        <h5 id="tituloModalEditarTurno" class="mb-1">
+                            Editar turno pendiente
+                        </h5>
+                        <p class="text-secondary mb-0 small">
+                            Modificá fecha, mascota, veterinario o motivo.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-close btn-cerrar-modal-editar"
+                        aria-label="Cerrar">
+                    </button>
+                </div>
+
+                <form id="formEditarTurno">
+                    <div class="turno-modal-body">
+                        <div class="mb-3">
+                            <label for="editarFechaHoraTurno" class="form-label">
+                                Fecha y hora
+                            </label>
+                            <input
+                                type="datetime-local"
+                                class="form-control"
+                                id="editarFechaHoraTurno"
+                                required
+                            >
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="editarMascotaTurno" class="form-label">
+                                Mascota
+                            </label>
+                            <div class="input-group input-group-sm mb-1">
+                                <span class="input-group-text bg-white">
+                                    <i class="bi bi-search"></i>
+                                </span>
+                                <input
+                                    type="search"
+                                    class="form-control"
+                                    id="buscarEditarMascotaTurno"
+                                    placeholder="Filtrar mascota o dueño..."
+                                    autocomplete="off"
+                                >
+                            </div>
+                            <select
+                                class="form-select"
+                                id="editarMascotaTurno"
+                                required
+                            >
+                                <option value="">Seleccioná una mascota</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="editarVeterinarioTurno" class="form-label">
+                                Veterinario
+                            </label>
+                            <select
+                                class="form-select"
+                                id="editarVeterinarioTurno"
+                                required
+                            >
+                                <option value="">Seleccioná un veterinario</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-1">
+                            <label for="editarMotivoTurno" class="form-label">
+                                Motivo
+                            </label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="editarMotivoTurno"
+                                maxlength="255"
+                                required
+                            >
+                        </div>
+                    </div>
+
+                    <div class="turno-modal-footer d-flex justify-content-end gap-2">
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary btn-cerrar-modal-editar">
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            class="btn btn-primary"
+                            id="btnGuardarEdicionTurno">
+                            <i class="bi bi-check-lg me-1"></i>
+                            Guardar cambios
+                        </button>
+                    </div>
+                </form>
+
+            </div>
+        </div>
+
         <!-- VENTANA PARA CAMBIAR ESTADO -->
         <div class="turno-modal-overlay" id="modalEstadoTurno" aria-hidden="true">
 
@@ -413,6 +521,7 @@ export async function inicializarTurnos() {
     configurarFiltroMascotaTurno();
     configurarFormularioTurno();
     configurarActualizacionTurnos();
+    configurarEdicionTurno();
     configurarActualizacionEstado();
     configurarPaginacionHistorial();
 
@@ -430,6 +539,7 @@ export async function inicializarTurnos() {
 let mascotasDisponibles = [];
 let veterinariosDisponibles = [];
 let clientesDisponibles = [];
+let turnosPendientesCache = [];
 
 // ==========================================
 // PAGINACIÓN DEL HISTORIAL
@@ -531,6 +641,8 @@ async function cargarDatosIniciales() {
         mostrarListaTurnos(resultado[3].value);
 
     } else {
+
+        turnosPendientesCache = [];
 
         document.getElementById("tablaTurnos").innerHTML = `
             <tr>
@@ -843,6 +955,8 @@ async function cargarListaTurnos() {
 
 function mostrarListaTurnos(turnos) {
 
+    turnosPendientesCache = Array.isArray(turnos) ? [...turnos] : [];
+
     const tabla = document.getElementById("tablaTurnos");
 
     if (turnos.length === 0) {
@@ -902,6 +1016,7 @@ function mostrarListaTurnos(turnos) {
                 : "No disponible";
 
         const telefonoCliente = cliente?.telefono || "";
+        const esPendiente = turno.estado === "PENDIENTE";
 
         return `
             <tr>
@@ -936,15 +1051,30 @@ function mostrarListaTurnos(turnos) {
                     ${obtenerEtiquetaEstado(turno.estado)}
                 </td>
 
-                <td>
-                    <button
-                        type="button"
-                        class="btn btn-sm btn-outline-secondary btn-abrir-modal-estado"
-                        data-turno-id="${turno.id}">
+                <td class="text-nowrap">
+                    <div class="d-flex flex-wrap gap-1">
+                        ${
+                            esPendiente
+                                ? `
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-primary btn-abrir-modal-editar"
+                                        data-turno-id="${turno.id}">
+                                        <i class="bi bi-pencil me-1"></i>
+                                        Editar
+                                    </button>
+                                `
+                                : ""
+                        }
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-secondary btn-abrir-modal-estado"
+                            data-turno-id="${turno.id}">
 
-                        <i class="bi bi-arrow-left-right me-1"></i>
-                        Cambiar estado
-                    </button>
+                            <i class="bi bi-arrow-left-right me-1"></i>
+                            Cambiar estado
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
@@ -1180,6 +1310,219 @@ function configurarPaginacionHistorial() {
     botonActualizar.addEventListener("click", async () => {
 
         await cargarHistorialTurnos(paginaActualHistorial);
+    });
+}
+
+// ==========================================
+// EDITAR TURNO PENDIENTE
+// ==========================================
+
+function convertirAValorDatetimeLocal(fechaHora) {
+    if (!fechaHora) return "";
+    const texto = String(fechaHora).trim();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(texto)) {
+        return texto.slice(0, 16);
+    }
+
+    const fecha = new Date(texto);
+    if (Number.isNaN(fecha.getTime())) return "";
+
+    const pad = valor => String(valor).padStart(2, "0");
+    return (
+        `${fecha.getFullYear()}-${pad(fecha.getMonth() + 1)}-${pad(fecha.getDate())}` +
+        `T${pad(fecha.getHours())}:${pad(fecha.getMinutes())}`
+    );
+}
+
+function poblarSelectEditarMascotas(mascotaIdSeleccionada, filtro = "") {
+    const select = document.getElementById("editarMascotaTurno");
+    if (!select) return;
+
+    const consulta = filtro.trim().toLowerCase();
+    const base = consulta
+        ? mascotasDisponibles.filter(mascota => {
+            const texto = [
+                nombreMascota(mascota),
+                mascota.especie,
+                mascota.raza,
+                obtenerTextoDuenoMascota(mascota)
+            ].join(" ").toLowerCase();
+            return texto.includes(consulta);
+        })
+        : [...mascotasDisponibles];
+
+    const mascotaActual = mascotasDisponibles.find(
+        m => String(obtenerIdMascota(m)) === String(mascotaIdSeleccionada)
+    );
+
+    const lista = mascotaActual && !base.some(m => String(obtenerIdMascota(m)) === String(mascotaIdSeleccionada))
+        ? [mascotaActual, ...base]
+        : base;
+
+    select.innerHTML = `
+        <option value="">Seleccioná una mascota</option>
+        ${lista.map(mascota => {
+            const id = obtenerIdMascota(mascota);
+            const selected = String(id) === String(mascotaIdSeleccionada) ? "selected" : "";
+            return `
+                <option value="${escaparHTML(id)}" ${selected}>
+                    ${escaparHTML(formatearOpcionMascotaTurno(mascota))}
+                </option>
+            `;
+        }).join("")}
+    `;
+}
+
+function poblarSelectEditarVeterinarios(veterinarioIdSeleccionado) {
+    const select = document.getElementById("editarVeterinarioTurno");
+    if (!select) return;
+
+    select.innerHTML = `
+        <option value="">Seleccioná un veterinario</option>
+        ${veterinariosDisponibles.map(vet => {
+            const id = obtenerIdVeterinario(vet);
+            const selected = String(id) === String(veterinarioIdSeleccionado) ? "selected" : "";
+            return `
+                <option value="${escaparHTML(id)}" ${selected}>
+                    ${escaparHTML(nombreVeterinario(vet))}
+                </option>
+            `;
+        }).join("")}
+    `;
+}
+
+function configurarEdicionTurno() {
+
+    const tabla = document.getElementById("tablaTurnos");
+    const modal = document.getElementById("modalEditarTurno");
+    const form = document.getElementById("formEditarTurno");
+    const inputBuscarMascota = document.getElementById("buscarEditarMascotaTurno");
+
+    if (!tabla || !modal || !form) return;
+
+    let turnoEditandoId = null;
+
+    function cerrarModalEditar() {
+        modal.classList.remove("activo");
+        modal.setAttribute("aria-hidden", "true");
+        turnoEditandoId = null;
+        form.reset();
+    }
+
+    tabla.addEventListener("click", (evento) => {
+        const boton = evento.target.closest(".btn-abrir-modal-editar");
+        if (!boton) return;
+
+        const turnoId = Number(boton.dataset.turnoId);
+        const turno = turnosPendientesCache.find(t => Number(t.id) === turnoId);
+
+        if (!turno || turno.estado !== "PENDIENTE") {
+            mostrarMensajeTurnos(
+                "Solo se pueden editar turnos en estado pendiente.",
+                "warning"
+            );
+            return;
+        }
+
+        turnoEditandoId = turno.id;
+
+        const inputFecha = document.getElementById("editarFechaHoraTurno");
+        const inputMotivo = document.getElementById("editarMotivoTurno");
+
+        if (inputFecha) {
+            const ahora = new Date();
+            ahora.setSeconds(0, 0);
+            ahora.setMinutes(ahora.getMinutes() + 1);
+            const pad = valor => String(valor).padStart(2, "0");
+            inputFecha.min =
+                `${ahora.getFullYear()}-${pad(ahora.getMonth() + 1)}-${pad(ahora.getDate())}` +
+                `T${pad(ahora.getHours())}:${pad(ahora.getMinutes())}`;
+            inputFecha.value = convertirAValorDatetimeLocal(turno.fechaHora);
+        }
+
+        if (inputBuscarMascota) {
+            inputBuscarMascota.value = "";
+        }
+
+        poblarSelectEditarMascotas(turno.mascotaId, "");
+        poblarSelectEditarVeterinarios(turno.veterinarioId);
+
+        if (inputMotivo) {
+            inputMotivo.value = turno.motivo || "";
+        }
+
+        modal.classList.add("activo");
+        modal.setAttribute("aria-hidden", "false");
+    });
+
+    inputBuscarMascota?.addEventListener("input", () => {
+        const selectMascota = document.getElementById("editarMascotaTurno");
+        poblarSelectEditarMascotas(selectMascota?.value || "", inputBuscarMascota.value);
+    });
+
+    modal.addEventListener("click", (evento) => {
+        if (
+            evento.target === modal ||
+            evento.target.closest(".btn-cerrar-modal-editar")
+        ) {
+            cerrarModalEditar();
+        }
+    });
+
+    form.addEventListener("submit", async (evento) => {
+        evento.preventDefault();
+
+        if (!turnoEditandoId) {
+            mostrarMensajeTurnos("No se pudo identificar el turno a editar.", "danger");
+            return;
+        }
+
+        const fechaHora = document.getElementById("editarFechaHoraTurno").value;
+        const mascotaId = document.getElementById("editarMascotaTurno").value;
+        const veterinarioId = document.getElementById("editarVeterinarioTurno").value;
+        const motivo = document.getElementById("editarMotivoTurno").value.trim();
+
+        if (!fechaHora || !mascotaId || !veterinarioId || !motivo) {
+            mostrarMensajeTurnos("Completá todos los campos.", "warning");
+            return;
+        }
+
+        const botonGuardar = document.getElementById("btnGuardarEdicionTurno");
+        botonGuardar.disabled = true;
+        botonGuardar.innerHTML = `
+            <span class="spinner-border spinner-border-sm me-1"></span>
+            Guardando...
+        `;
+
+        try {
+            await apiRequest(`/turnos/${turnoEditandoId}/editar`, {
+                method: "PATCH",
+                body: JSON.stringify({
+                    fechaHora,
+                    motivo,
+                    mascotaId: Number(mascotaId),
+                    veterinarioId: Number(veterinarioId)
+                })
+            });
+
+            cerrarModalEditar();
+            mostrarMensajeTurnos("Turno actualizado correctamente.", "success");
+
+            await cargarListaTurnos();
+            await cargarHistorialTurnos(paginaActualHistorial);
+        } catch (error) {
+            console.error("Error al editar turno:", error);
+            mostrarMensajeTurnos(
+                error.message || "No se pudo editar el turno.",
+                "danger"
+            );
+        } finally {
+            botonGuardar.disabled = false;
+            botonGuardar.innerHTML = `
+                <i class="bi bi-check-lg me-1"></i>
+                Guardar cambios
+            `;
+        }
     });
 }
 
